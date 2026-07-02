@@ -1,0 +1,2868 @@
+---
+title: "Figures 5: 13hpf SU5402 & Control"
+subtitle: "The midbrain–hindbrain boundary region is defined by cellular heterogeneity"
+author: "Sylvia A. Nunez, Yong-Il Kim, Rebecca O’Rourke, Charles G. Sagerström"
+date: "June 2026"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    toc_float: true
+  html_notebook:
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+# 0. Load R libraries 
+```{r}
+suppressPackageStartupMessages({
+  library(Seurat)
+  library(ggplot2)
+  library(SeuratExtend)
+  library(dplyr)
+  library(ggsci)
+  library(cowplot)
+  library(dittoSeq)
+  library(org.Dr.eg.db)
+  library(BSgenome.Drerio.UCSC.danRer11)
+  library(Signac)
+  library(limma)
+  library(JASPAR2020)
+  library(TFBSTools)
+  library(motifmatchr)
+  library(kableExtra) 
+  library(patchwork) 
+  library(Matrix)
+  library(AnnotationHub)
+  library(reticulate)
+  library(tibble)
+  library(purrr)
+  library(knitr)
+  library(gridExtra)
+  library(grid)
+  library(gt)
+  library(tinytex)
+  library(EnhancedVolcano)
+  library(ClusterFoldSimilarity)
+  library(ggthemes)
+  library(clusterProfiler)
+  library(enrichplot)
+  library(forcats)
+  library(tidyr)
+  library(stringr)
+})
+```
+
+```{r}
+options(future.globals.maxSize = 4000 * 1024^2)
+```
+
+# 1. Read data
+```{r}
+Control <- readRDS("RDSfiles/HB13hpf_neural.RDS")
+SU5402 <- readRDS("RDSfiles/MBHB13hpfSU_unfiltered.clustered.RDS")
+```
+
+```{r}
+Control <- UpdateSeuratObject(Control)
+SU5402 <- UpdateSeuratObject(SU5402)
+```
+
+```{r}
+SU5402[["ATAC"]] <- NULL
+Control[["ATAC"]] <- NULL
+```
+
+```{r}
+fragpath <- "Data/SU5402_Data/atac_fragments.tsv.gz"
+SU5402@assays[["peaks"]]@fragments[[1]] <- UpdatePath(SU5402@assays[["peaks"]]@fragments[[1]], fragpath)
+```
+
+```{r}
+fragpath <- "Data/Control_Data/New/atac_fragemnts_chr.tsv.gz"
+Control@assays[["peaks"]]@fragments[[1]] <- UpdatePath(Control@assays[["peaks"]]@fragments[[1]], fragpath)
+```
+
+```{r}
+my_colors3 <- c("FB" = "#5CEA3A", 
+               "MB" = "#FCB028", 
+               "MHB.2" = "#FF2592", 
+               "MHB.3" = "#FF2500",
+               "MHB.4" = "#FF9999",
+               "MHB.1" = "#00D6D1", 
+               "MHB.5" = "#00FFFF", 
+               "r1" = "#00008B", 
+               "r2" = "#1FA543", 
+               "r3" = "#3E663C", 
+               "r4" = "#7789BB", 
+               "r5" = "#9B75C1", 
+               "r6" = "#62A5DC", 
+               "CaudHB" = "#C8B362", 
+               "SC" = "#A2AB75",
+               "Neuron" = "#AD353E",
+               "Ciliated" = "#BD8054")
+```
+
+# 2. Create 13hpf Control and SU5402 UMAPs
+
+## Rename cluster identities except MHB.1/2/3/4/5
+
+```{r}
+Control$cluster <- as.character(Control$Clusters)
+Control$cluster[Control$cluster %in% c("FB.1","FB.2","FB.3","FB.4")] <- "FB"
+Control$cluster[Control$cluster %in% c("MB.1","MB.2","MB.3")] <- "MB"
+Control$cluster[Control$cluster %in% c("r1","r1 & r2")] <- "r1"
+Control$cluster[Control$cluster %in% c("CaudHB.1","CaudHB.2","CaudHB.3")] <- "CaudHB"
+Control$cluster[Control$cluster %in% c("SC.1","SC.2","SC.3")] <- "SC"
+Control$cluster <- as.factor((Control$cluster))
+```
+
+
+```{r, fig.width=10, fig.height=5}
+p1 <- DimPlot2(Control, 
+               cols = my_colors3, 
+               reduction = "wnn.umap", 
+               group.by = "cluster", 
+               label = T, 
+               label.size = 3.7, 
+               box = T,
+               repel = T, 
+               theme = list(NoLegend(), labs(title = "Control")
+               ))
+
+p2 <- DimPlot2(SU5402, 
+               cols = my_colors3, 
+               reduction = "wnn.umap", 
+               group.by = "wsnn_res.3.5", 
+               label = T, 
+               label.size = 3.7, 
+               box = T,
+               repel = T, 
+               theme = list(NoLegend(), labs(title = "SU5402")
+               ))
+
+p0 <- p1 + p2
+p0
+ggsave(filename = "MarkersandPlots/p0_UMAPs_Control_SU5402.pdf", plot = p0, width = 40, height = 20, units = "cm")
+ggsave(filename = "MarkersandPlots/p0_UMAPs_Control_SU5402.jpeg", plot = p0, width = 40, height = 20, units = "cm")
+```
+
+# 3. Create reference map
+```{r}
+Control <- RunUMAP(Control, nn.name = "weighted.nn", reduction.name = "wnn.umap", 
+              reduction.key = "wnnUMAP_", return.model = TRUE, assay = "RNA") 
+
+Control_plot <- DimPlot2(Control,
+                         cols = my_colors3,
+                         group.by = "cluster", 
+                         reduction = "wnn.umap", 
+                         label = T, 
+                         label.size = 3.7, 
+                         box = T,
+                         repel = T, 
+                         theme = list(NoLegend(), labs(title = "Control")
+                                      ))
+
+Control_plot
+ggsave(filename = "MarkersandPlots/Control_plot_HB13hpfneural.pdf", plot = Control_plot, width = 20, height = 15, units = "cm")
+ggsave(filename = "MarkersandPlots/Control_plot_HB13hpfneural.jpeg", plot = Control_plot, width = 20, height = 15, units = "cm")
+```
+
+## Compute sPCS 
+```{r}
+Control <- RunSPCA(Control, assay = 'SCT', graph = 'wsnn')
+```
+
+## Mapping 13hpf Control 
+```{r}
+DefaultAssay(Control) <- "SCT"
+anchors <- FindTransferAnchors(
+  reference = Control,
+  query = Control,
+  k.filter = NA,
+  reference.reduction = "spca",
+  normalization.method = "SCT",
+  dims = 1:50
+  )
+```
+
+```{r}
+Control <- MapQuery(
+  anchorset = anchors,
+  query = Control,
+  reference = Control,
+  refdata = list(
+    Clusters = "cluster"
+  ),
+  reference.reduction = "spca", 
+  reduction.model = "wnn.umap"
+)
+```
+
+```{r}
+Control_refmap <- DimPlot2(Control, cols = my_colors3, reduction = "ref.umap", group.by = "predicted.Clusters", label = T,                          label.size = 3.7, 
+                         box = T,
+                         repel = T, 
+                         theme = list(NoLegend(), labs(title = "Control")
+                                      ))
+
+Control_refmap
+ggsave(filename = "MarkersandPlots/Control_refmap_HB13hpfneural.pdf", plot = Control_refmap, width = 20, height = 15, units = "cm")
+ggsave(filename = "MarkersandPlots/Control_refmap_HB13hpfneural.jpeg", plot = Control_refmap, width = 20, height = 15, units = "cm")
+```
+
+```{r}
+table(Control$predicted.Clusters, Control$Clusters)
+```
+
+```{r}
+hist(Control$predicted.Clusters.score, breaks = 10) 
+```
+
+# 4. Reference mapping 13hpf SU5402 to Control
+```{r}
+DefaultAssay(SU5402) <- "SCT"
+anchors <- FindTransferAnchors(
+  reference = Control,
+  query = SU5402,
+  k.filter = NA,
+  reference.reduction = "spca",
+  normalization.method = "SCT",
+  dims = 1:50
+  )
+```
+
+```{r}
+SU5402 <- MapQuery(
+  anchorset = anchors,
+  query = SU5402,
+  reference = Control,
+  refdata = list(
+    Clusters = "cluster"
+  ),
+  reference.reduction = "spca", 
+  reduction.model = "wnn.umap"
+)
+```
+
+```{r}
+SU5402_referenced <- DimPlot2(SU5402, cols = my_colors3, reduction = "ref.umap", group.by = "predicted.Clusters", label = T,                          label.size = 3.7, 
+                         box = T,
+                         repel = T, 
+                         theme = list(NoLegend(), labs(title = "SU5402")
+                                      ))
+
+SU5402_referenced
+ggsave(filename = "MarkersandPlots/SU5402_referenced_13hpf.pdf", plot = SU5402_referenced, width = 20, height = 15, units = "cm")
+ggsave(filename = "MarkersandPlots/SU5402_referenced_13hpf.jpeg", plot = SU5402_referenced, width = 20, height = 15, units = "cm")
+```
+
+```{r}
+table(SU5402$predicted.Clusters)
+```
+
+```{r}
+table(SU5402$predicted.Clusters, SU5402$wsnn_res.3.5)
+```
+
+```{r}
+hist(SU5402$predicted.Clusters.score, breaks = 10) 
+```
+
+```{r}
+plot101 <- Control_refmap + SU5402_referenced
+plot101
+
+ggsave(filename = "MarkersandPlots/plot101_UMAPs_Control_SU5402.pdf", plot = plot101, width = 40, height = 20, units = "cm")
+ggsave(filename = "MarkersandPlots/plot101_UMAPs_Control_SU5402.jpeg", plot = plot101, width = 40, height = 20, units = "cm")
+```
+
+
+
+```{r, fig.width=10, fig.height=6}
+ppp1 <- FeaturePlot(SU5402, features = "predicted.Clusters.score", reduction = "ref.umap", max.cutoff = 0.5)
+SU5402.subset <- subset(SU5402, predicted.Clusters.score < 0.5)
+
+ppp2 <- FeaturePlot(SU5402.subset, features = "predicted.Clusters.score", reduction = "ref.umap") + ggtitle("score < 0.5")
+
+ppp3 <- DimPlot2(SU5402, cols = my_colors3, group.by = "predicted.Clusters", reduction = "ref.umap", label = T, label.size = 2, box = T, repel = T, pt.size = 0.5, theme = list(NoLegend(), labs(title = "SU5402")
+                                      ))
+
+ppp4 <- DimPlot2(SU5402.subset, cols = my_colors3, group.by = "wsnn_res.3.5", reduction = "ref.umap", label = T, label.size = 2, box = T, repel = T, pt.size = 0.5, theme = list(NoLegend(), labs(title = "SU5402")
+                                      ))
+
+ppp1 + ppp2 + ppp3 + ppp4 + plot_layout(ncol = 2)
+```
+
+```{r}
+table(SU5402.subset$predicted.Clusters, SU5402.subset$wsnn_res.3.5)
+```
+
+## Comparing filtered SU5402 and unfiltered SU5402
+
+```{r}
+SU5402_filtered <- readRDS("RDSfiles/SU_original.RDS")
+```
+
+```{r}
+SU5402_filtered <- UpdateSeuratObject(SU5402_filtered)
+```
+
+```{r}
+## Highlight cells that are present in SU5402 (mapped object) but NOT in SU5402_filtered
+
+# Make sure cell names are comparable 
+cells_su        <- colnames(SU5402)
+cells_su_filt   <- colnames(SU5402_filtered)
+
+# Identify "added" cells (in SU5402 but not in SU5402_filtered) 
+added_cells <- setdiff(cells_su, cells_su_filt)
+
+message("Added cells in SU5402 vs SU5402_filtered: ", length(added_cells))
+
+# Use WhichCells to fetch those cells from SU5402 
+added_cells_in_SU5402 <- WhichCells(
+  object = SU5402,
+  cells  = added_cells
+)
+
+# Choose a reduction that exists
+reduction_use <- if ("ref.umap" %in% Reductions(SU5402)) {
+  "ref.umap"
+} else if ("wnn.umap" %in% Reductions(SU5402)) {
+  "wnn.umap"
+} else if ("umap" %in% Reductions(SU5402)) {
+  "umap"
+} else {
+  stop("No UMAP-like reduction found in SU5402. Available: ", paste(Reductions(SU5402), collapse = ", "))
+}
+
+# Plot: highlight the added cells
+p_added <- DimPlot(
+  SU5402,
+  reduction = reduction_use,
+  cells.highlight = added_cells_in_SU5402,
+  sizes.highlight = 1.2,
+  pt.size = 0.25
+) +
+  ggtitle("Cells present in SU5402 but not in SU5402_filtered") +
+  NoLegend()
+
+p_added
+
+ggsave(
+  filename = "MarkersandPlots/SU5402_added_vs_SU5402_filtered_highlight.pdf",
+  plot = p_added,
+  width = 9, height = 7
+)
+
+ggsave(
+  filename = "MarkersandPlots/SU5402_added_vs_SU5402_filtered_highlight.jpeg",
+  plot = p_added,
+  width = 9, height = 7
+)
+
+# Highlight "missing" cells (in filtered but not in SU) 
+missing_cells <- setdiff(cells_su_filt, cells_su)
+
+missing_cells_in_SU5402f <- WhichCells(
+  object = SU5402_filtered,
+  cells  = missing_cells
+)
+
+reduction_use_f <- if ("ref.umap" %in% Reductions(SU5402_filtered)) {
+  "ref.umap"
+} else if ("wnn.umap" %in% Reductions(SU5402_filtered)) {
+  "wnn.umap"
+} else if ("umap" %in% Reductions(SU5402_filtered)) {
+  "umap"
+} else {
+  NULL
+}
+
+if (!is.null(reduction_use_f)) {
+  p_missing <- DimPlot(
+    SU5402_filtered,
+    reduction = reduction_use_f,
+    cells.highlight = missing_cells_in_SU5402f,
+    sizes.highlight = 1.2,
+    pt.size = 0.25
+  ) +
+    ggtitle("Cells present in SU5402_filtered but not in SU5402") +
+    NoLegend()
+  
+  p_missing
+}
+
+```
+
+
+# 5. Set idents Control and SU5402
+```{r}
+Control$orig.ident <- "Control"
+SU5402$orig.ident <- "SU5402"
+
+Idents(Control) <- "predicted.Clusters"
+Idents(SU5402) <- "predicted.Clusters"
+```
+
+
+# 6. Supplemental Table 1
+```{r}
+table(Idents(Control))
+```
+
+```{r}
+table(Idents(SU5402))
+```
+
+```{r}
+# ----------------------------
+# Create Control table
+# ----------------------------
+Control_table_df <- table(Control$predicted.Clusters) %>%
+  as.data.frame()
+
+colnames(Control_table_df) <- c("Cluster", "Control_Count")
+
+# Add percentages
+Control_table_df <- Control_table_df %>%
+  mutate(
+    Control_Percent = round((Control_Count / sum(Control_Count)) * 100, 1)
+  )
+
+# ----------------------------
+# Create SU5402 table
+# ----------------------------
+SU5402_table_df <- table(SU5402$predicted.Clusters) %>%
+  as.data.frame()
+
+colnames(SU5402_table_df) <- c("Cluster", "SU5402_Count")
+
+# Add percentages
+SU5402_table_df <- SU5402_table_df %>%
+  mutate(
+    SU5402_Percent = round((SU5402_Count / sum(SU5402_Count)) * 100, 1)
+  )
+
+# ----------------------------
+# Merge tables
+# ----------------------------
+combined_table <- full_join(
+  Control_table_df,
+  SU5402_table_df,
+  by = "Cluster"
+)
+
+# Replace NA values with 0
+combined_table[is.na(combined_table)] <- 0
+
+# ----------------------------
+# Add Ratio Column
+# ----------------------------
+combined_table <- combined_table %>%
+  mutate(
+    SU5402_vs_Control_Ratio =
+      round(SU5402_Count / ifelse(Control_Count == 0, NA, Control_Count), 2)
+  )
+
+# Optional:
+# Replace Inf/NA with "-"
+combined_table$SU5402_vs_Control_Ratio[
+  is.na(combined_table$SU5402_vs_Control_Ratio)
+] <- "-"
+
+# Define desired cluster order
+cluster_order <- c(
+  "FB",
+  "MB",
+  "MHB.1",
+  "MHB.2",
+  "MHB.3",
+  "MHB.4",
+  "MHB.5",
+  "r1",
+  "r2",
+  "r3",
+  "r4",
+  "r5",
+  "r6",
+  "CaudHB",
+  "SC",
+  "Ciliated",
+  "Neuron"
+)
+
+# Apply ordering
+combined_table$Cluster <- factor(
+  combined_table$Cluster,
+  levels = cluster_order
+)
+
+# Sort table
+combined_table <- combined_table %>%
+  arrange(Cluster)
+
+
+# Color ratio column
+combined_table <- combined_table %>%
+  mutate(
+    SU5402_vs_Control_Ratio = case_when(
+      
+      SU5402_vs_Control_Ratio == "-" ~
+        cell_spec("-", color = "black"),
+      
+      as.numeric(SU5402_vs_Control_Ratio) < 1 ~
+        cell_spec(
+          SU5402_vs_Control_Ratio,
+          color = "red",
+          bold = TRUE
+        ),
+      
+      as.numeric(SU5402_vs_Control_Ratio) > 1 ~
+        cell_spec(
+          SU5402_vs_Control_Ratio,
+          color = "green",
+          bold = TRUE
+        ),
+      
+      TRUE ~
+        cell_spec(
+          SU5402_vs_Control_Ratio,
+          color = "black"
+        )
+    )
+  )
+
+
+colnames(combined_table) <- c(
+  "Cluster",
+  "Control (# cells)",
+  "Control (% cells)",
+  "SU5402 (# cells)",
+  "SU5402 (% cells)",
+  "Ratio (SU5402/Control)"
+)
+
+
+# ----------------------------
+# Display table
+# ----------------------------
+kable(
+  combined_table,
+  align = c("c", "c", "c", "c"),
+  format = "html",
+  escape = FALSE, 
+  booktabs = TRUE,
+  caption = "Cell Counts across Control and SU5402-treated embryos"
+) %>%
+  kable_styling(
+    position = "center",
+    full_width = FALSE,
+    font_size = 12
+  )
+```
+
+
+# 7. Merge Control and SU5402
+
+
+```{r}
+Fragments(SU5402[["peaks"]])
+
+SU5402[["peaks"]]@fragments[[1]]@path
+
+Signac:::GetIndexFile(fragment=SU5402[["peaks"]]@fragments[[1]]@path)
+```
+
+```{r}
+Fragments(Control[["peaks"]])
+
+Control[["peaks"]]@fragments[[1]]@path
+
+Signac:::GetIndexFile(fragment=Control[["peaks"]]@fragments[[1]]@path)
+```
+
+```{r}
+DefaultAssay(Control)
+```
+
+```{r}
+DefaultAssay(SU5402)
+```
+
+```{r}
+Assays(Control)
+```
+
+```{r}
+Assays(SU5402)
+```
+
+```{r}
+Control$orig.ident <- "Control"
+SU5402$orig.ident <- "SU5402"
+
+Idents(Control) <- "predicted.Clusters"
+Idents(SU5402) <- "predicted.Clusters"
+
+MBHB.Control.SU5402 <- merge(Control, SU5402, merge.dr = "ref.umap")
+```
+
+## Group by Predicted Clusters
+```{r, fig.width=10, fig.height=5}
+Merge_Control_SU5402_plot <- DimPlot2(MBHB.Control.SU5402, cols = my_colors3, reduction = "ref.umap", group.by = "predicted.Clusters", label = TRUE, repel = TRUE) 
+Merge_Control_SU5402_plot
+ggsave(filename = "MarkersandPlots/Merge_Control_SU5402_plot_predictedClusters.pdf", plot = Merge_Control_SU5402_plot, width = 30, height = 20, units = "cm")
+ggsave(filename = "MarkersandPlots/Merge_Control_SU5402_plot_predictedClusters.png", plot = Merge_Control_SU5402_plot, width = 30, height = 20, units = "cm")
+```
+
+## Split by Original Identity
+```{r, fig.width=10, fig.height=5}
+OrigIdent_Control_SU5402_plot <- DimPlot2(MBHB.Control.SU5402, cols = my_colors3, reduction = "ref.umap", group.by = "predicted.Clusters", split.by = "orig.ident", label = TRUE, repel = TRUE) 
+OrigIdent_Control_SU5402_plot
+ggsave(filename = "MarkersandPlots/OrigIdent_Control_SU5402_plot_predictedClusters.pdf", plot = OrigIdent_Control_SU5402_plot, width = 30, height = 20, units = "cm")
+ggsave(filename = "MarkersandPlots/OrigIdent_Control_SU5402_plot_predictedClusters.png", plot = OrigIdent_Control_SU5402_plot, width = 30, height = 20, units = "cm")
+```
+
+```{r}
+table(MBHB.Control.SU5402$predicted.Clusters,MBHB.Control.SU5402$orig.ident)
+```
+
+```{r}
+saveRDS(MBHB.Control.SU5402, file = "RDSfiles/MBHB_Control_SU5402_RefMap_June_2026.RDS")
+```
+
+
+# 8. Find DE genes in Control & SU5402 predicted.Clusters MHB clusters compared to all other neural cells
+```{r}
+MBHB.Control.SU5402$predicted.Clusters <- as.factor((MBHB.Control.SU5402$predicted.Clusters))
+DimPlot2(MBHB.Control.SU5402, cols = my_colors3, reduction = "ref.umap", group.by = "predicted.Clusters", label = T, repel = T) 
+```
+
+```{r}
+DefaultAssay(MBHB.Control.SU5402) <- "SCT"
+Idents(MBHB.Control.SU5402) <- "predicted.Clusters"
+MBHB.Control.SU5402 <- PrepSCTFindMarkers(MBHB.Control.SU5402)
+```
+
+```{r}
+MHB1.markers <- FindMarkers(MBHB.Control.SU5402, ident.1 = "MHB.1", only.pos=T)
+```
+
+```{r}
+MHB2.markers <- FindMarkers(MBHB.Control.SU5402, ident.1 = "MHB.2", only.pos=T)
+```
+
+```{r}
+MHB3.markers <- FindMarkers(MBHB.Control.SU5402, ident.1 = "MHB.3", only.pos=T)
+```
+
+```{r}
+MHB4.markers <- FindMarkers(MBHB.Control.SU5402, ident.1 = "MHB.4", only.pos=T)
+```
+
+```{r}
+MHB5.markers <- FindMarkers(MBHB.Control.SU5402, ident.1 = "MHB.5", only.pos=T)
+```
+
+```{r}
+MHBmarkers_vs_rest <- unique(c(rownames(head(MHB1.markers, 25)),
+                               rownames(head(MHB2.markers, 25)),
+                               rownames(head(MHB3.markers, 25)),
+                               rownames(head(MHB4.markers, 25)),
+                               rownames(head(MHB5.markers, 25))))
+```
+
+
+
+
+# 9. Heatmaps
+```{r,fig.height=10,fig.width=10}
+plotZ <- dittoHeatmap(MBHB.Control.SU5402, 
+                      genes = MHBmarkers_vs_rest, 
+                      cells.use = WhichCells(MBHB.Control.SU5402, 
+                                             idents = c("MHB.1","MHB.2","MHB.3","MHB.4","MHB.5")), 
+                      scaled.to.max = T, 
+                      annot.by = c("predicted.Clusters", "orig.ident"), 
+                      annot.colors = c("#00D6D1","#FF2592","#FF2500","#FF9999","#00FFFF","green","purple"), 
+                      heatmap.colors.max.scaled = colorRampPalette(c("white", "lightgrey",  "blue", "purple", "red"))(100),
+                      show_rownames = T, 
+                      drop_levels = T)
+plotZ
+ggsave(filename = "MarkersandPlots/plotZ_dittoHeatmap_Control_SU5402.pdf", plot = plotZ)
+ggsave(filename = "MarkersandPlots/plotZ_dittoHeatmap_Control_SU5402.jpeg", plot = plotZ)
+```
+
+```{r,fig.height=10,fig.width=10}
+plotY <- DoHeatmap(MBHB.Control.SU5402, features = MHBmarkers_vs_rest, cells = WhichCells(MBHB.Control.SU5402, idents = c("MHB.1","MHB.2","MHB.3","MHB.4","MHB.5")))
+plotY
+ggsave(filename = "MarkersandPlots/plotY_doHeatmap_Control_SU5402.pdf", plot = plotY)
+ggsave(filename = "MarkersandPlots/plotY_doHeatmap_Control_SU5402.jpeg", plot = plotY)
+```
+
+```{r}
+MHB2.compare.markers <- FindMarkers(MBHB.Control.SU5402, ident.1 = "MHB.2", ident.2 = c("MHB.1","MHB.3","MHB.4","MHB.5"), only.pos = TRUE, verbose = F)
+MHB2.compare.markers$gene <- rownames(MHB2.compare.markers) 
+sprintf("Total number of DE genes = %d",nrow(MHB2.compare.markers))
+```
+
+```{r}
+cells.1 = WhichCells(MBHB.Control.SU5402, idents = c("MHB.1","MHB.2","MHB.3","MHB.4","MHB.5")) 
+top25genes_MHB2 <- unique(c(head(MHB2.compare.markers$gene,25)))
+plotX <- dittoHeatmap(MBHB.Control.SU5402, 
+                             genes = top25genes_MHB2, 
+                             cells = cells.1, 
+                             assay = "SCT", 
+                             annot.by = c("orig.ident","predicted.Clusters"), 
+                             order.by = c("predicted.Clusters"), 
+                             annot.colors = c("green","purple","#00D6D1","#FF2592","#FF2500","#FF9999","#00FFFF"), 
+                      heatmap.colors.max.scaled = colorRampPalette(c("white", "lightgrey",  "blue", "purple", "red"))(100),
+                             scaled.to.max = T, 
+                             show_rownames = T,
+                             cluster_rows = T,
+                      drop_levels = T)
+
+plotX
+ggsave(filename = "MarkersandPlots/plotX_dittoHeatmap_Control_SU5402.pdf", plot = plotX)
+ggsave(filename = "MarkersandPlots/plotX_dittoHeatmap_Control_SU5402.jpeg", plot = plotX)
+```
+
+```{r}
+as.data.frame(sort(cutree(plotX$tree_row, h=25)))
+```
+
+
+# 10. Dot Plots
+```{r, fig.width=35, fig.height=45}
+plotlist.W <- list()
+plotlist.W[["res8 UMAP"]] <- DimPlot2(MBHB.Control.SU5402, cols = my_colors3, reduction = "ref.umap", label = T) + NoLegend()
+for(cluster in c("MHB.1","MHB.2","MHB.3","MHB.4","MHB.5")){
+  markers <- FindMarkers(MBHB.Control.SU5402, ident.1 = cluster, only.pos = T, verbose = F)
+  top25 <- markers %>% 
+    tibble::rownames_to_column(var = "gene") %>%
+    top_n(n=-25, wt = p_val)
+  write.table(markers, file = paste0("MarkersandPlots/MBHB.Control.SU5402_",cluster,"_markers.txt"))
+  plotlist.W[[cluster]] <- DotPlot(MBHB.Control.SU5402, features = top25$gene, dot.scale = 4, split.by = "orig.ident", cols = c("green","purple")) + RotatedAxis() + ggtitle(paste0("MBHB.Control.SU5402_ ",cluster))
+}
+plotlistV <- wrap_plots(plotlist.W, ncol = 2)
+plotlistV
+ggsave(filename = "MarkersandPlots/plotlist.V.pdf", plot = plotlistV)
+ggsave(filename = "MarkersandPlots/plotlist.V.jpeg", plot = plotlistV)
+```
+
+# 11. Where do SU5402 MHB.2 cells come from (native SU5402 clusters)?
+
+```{r}
+# Parameters
+mhb_label <- "MHB.2" # the mapped label to examine
+cluster_col <- "wsnn_res.3.5" # native SU5402 clustering column
+score_cutoff <- 0.0 
+
+# 1) Subset SU5402 to the mapped MHB.2 cells 
+stopifnot(all(c("predicted.Clusters","predicted.Clusters.score") %in% colnames(SU5402@meta.data)))
+if (!cluster_col %in% colnames(SU5402@meta.data)) {
+  stop(paste0("'", cluster_col, "' not found in SU5402@meta.data. ",
+              "Check your clustering column name (e.g., 'wsnn_res.3.5')."))
+}
+
+mhb2_cells <- WhichCells(
+  SU5402,
+  expression = predicted.Clusters == mhb_label & predicted.Clusters.score >= score_cutoff
+)
+
+cat(sprintf("Selected %d SU5402 cells labeled '%s' (score >= %.2f)\n",
+            length(mhb2_cells), mhb_label, score_cutoff))
+
+SU5402_MHB2 <- subset(SU5402, cells = mhb2_cells)
+```
+
+```{r}
+saveRDS(SU5402_MHB2, file = "RDSfiles/SU5402_MHB2_subset_June_2026.RDS")
+```
+
+```{r}
+# 2) Which native clusters do these MHB.2 cells belong to?
+tab_mhb2_native <- table(SU5402_MHB2@meta.data[[cluster_col]])
+tab_mhb2_native <- sort(tab_mhb2_native, decreasing = TRUE)
+print(tab_mhb2_native)
+```
+```{r}
+# 3) Proportions and a  summary data frame
+df_mhb2_native <- data.frame(
+  cluster = names(tab_mhb2_native),
+  n_cells = as.integer(tab_mhb2_native),
+  row.names = NULL
+)
+
+# Rename the cluster column to match 
+names(df_mhb2_native)[1] <- cluster_col
+
+df_mhb2_native <- df_mhb2_native %>%
+  dplyr::mutate(prop_within_MHB2 = n_cells / sum(n_cells)) %>%
+  dplyr::arrange(dplyr::desc(n_cells))
+
+print(df_mhb2_native)
+```
+```{r}
+# 4) Quick barplot of source clusters (counts and proportions)
+p_counts <- ggplot(df_mhb2_native, aes(x = reorder(.data[[cluster_col]], n_cells), y = n_cells)) +
+  geom_col() +
+  coord_flip() +
+  labs(x = cluster_col, y = "MHB.2 cells (count)",
+       title = sprintf("SU5402: native clusters contributing to '%s' (score ≥ %.2f)", mhb_label, score_cutoff))
+
+p_props <- ggplot(df_mhb2_native, aes(x = reorder(.data[[cluster_col]], prop_within_MHB2), y = prop_within_MHB2)) +
+  geom_col() +
+  coord_flip() +
+  scale_y_continuous(labels = scales::percent) +
+  labs(x = cluster_col, y = "Proportion of MHB.2",
+       title = sprintf("SU5402: proportion by native cluster for '%s'", mhb_label))
+
+print(p_counts)
+print(p_props)
+```
+
+```{r}
+# 5) UMAP to visually confirm
+p_umap_all <- DimPlot(SU5402, reduction = "ref.umap", group.by = cluster_col, label = TRUE) + ggtitle("SU5402 (native clusters)")
+p_umap_mhb2 <- DimPlot(SU5402, reduction = "ref.umap", cells.highlight = mhb2_cells, sizes.highlight = 0.6) +
+  ggtitle(sprintf("SU5402 cells predicted as %s (score ≥ %.2f)", mhb_label, score_cutoff))
+
+print(p_umap_all + p_umap_mhb2)
+
+ggsave(filename = "MarkersandPlots/p_umap_all.pdf", plot = p_umap_all)
+ggsave(filename = "MarkersandPlots/p_umap_mhb2.pdf", plot = p_umap_mhb2)
+```
+
+```{r}
+# 7) Full confusion table: predicted label vs native cluster for all SU5402 cells
+confusion_all <- table(SU5402$predicted.Clusters, SU5402[[cluster_col]][,1])
+confusion_all
+
+```
+
+# 12. DotPlot of curated MHB gene panel
+
+```{r}
+DefaultAssay(MBHB.Control.SU5402) <- "SCT"
+
+# 1) Define curated MHB gene set 
+mhb_genes_curated <- c(
+  "wnt1", "pax5", "pax2a", "otx1", "lmx1bb", "gbx2", "fgf8b", "fgf8a", "en2b"
+)
+mhb_genes <- intersect(mhb_genes_curated, rownames(MBHB.Control.SU5402))
+```
+
+```{r}
+# 2) Create a combined metadata column 
+MBHB.Control.SU5402$CondCluster <- paste(
+  MBHB.Control.SU5402$orig.ident,
+  MBHB.Control.SU5402$predicted.Clusters,
+  sep = " | "
+)
+```
+
+```{r}
+# 3) Subset to MHB.1/2/3/4/5 clusters from Control and SU5402
+cells_mhb123 <- WhichCells(
+  MBHB.Control.SU5402,
+  expression =
+    (
+      orig.ident == "Control" &
+      predicted.Clusters %in% c("MHB.1", "MHB.2", "MHB.3", "MHB.4", "MHB.5")
+    ) |
+    (
+      orig.ident == "SU5402" &
+      predicted.Clusters == "MHB.2"
+    )
+)
+```
+
+```{r}
+# 4) Order the factor so Control shows first 
+desired_order <- c(
+  "Control | MHB.1","Control | MHB.2","Control | MHB.3","Control | MHB.4","Control | MHB.5",
+  "SU5402 | MHB.2"
+)
+MBHB.Control.SU5402$CondCluster <- factor(
+  MBHB.Control.SU5402$CondCluster,
+  levels = desired_order
+)
+```
+
+```{r}
+# 5) Plot the DotPlot 
+Idents(MBHB.Control.SU5402) <- "CondCluster"
+
+p_dot <- DotPlot(
+  MBHB.Control.SU5402[, cells_mhb123],
+  features = mhb_genes,
+  cols = c("blue", "red"),
+  group.by = "CondCluster"
+) +
+coord_flip() +
+labs( 
+title = "MHB gene panel across Control vs SU5402 (MHB.2)",
+x = "Genes",
+y = "Condition | Cluster"
+) +
+  theme_bw(base_size = 11) +
+theme( 
+axis.text.y = element_text(size = 9, face = "bold"), 
+axis.text.x = element_text(angle = 45, hjust = 1),
+plot.title = element_text(size = 13, face = "bold", hjust = 0.5)
+)
+
+print(p_dot)
+```
+
+```{r}
+ggsave(filename = "MarkersandPlots/p_dot.pdf", plot = p_dot)
+ggsave(filename = "MarkersandPlots/p_dot.png", plot = p_dot)
+```
+
+# 13. Similarity scores via AddModuleScore
+
+```{r}
+DefaultAssay(MBHB.Control.SU5402) <- "SCT"
+Idents(MBHB.Control.SU5402) <- "predicted.Clusters"
+
+# Keep only genes present in the active assay
+.ensure_features <- function(obj, genes, assay = DefaultAssay(obj)) {
+  keep <- intersect(genes, rownames(obj[[assay]]))
+  if (length(setdiff(genes, keep)) > 0) {
+    message("Missing genes dropped: ", paste(setdiff(genes, keep), collapse = ", "))
+  }
+  keep
+}
+
+# 1) Build a SU5402 MHB.2 signature (SU5402: MHB.2 vs SU5402: MHB.3)
+MBHB.Control.SU5402 <- PrepSCTFindMarkers(MBHB.Control.SU5402)
+
+cells_SU5402_mhb2 <- WhichCells(
+  MBHB.Control.SU5402,
+  expression = orig.ident == "SU5402" & predicted.Clusters == "MHB.2"
+)
+cells_SU5402_mhb_others <- WhichCells(
+  MBHB.Control.SU5402,
+  expression = orig.ident == "SU5402" & predicted.Clusters %in% c("MHB.3")
+)
+
+if (length(cells_SU5402_mhb2) < 10 || length(cells_SU5402_mhb_others) < 10) {
+  warning("Not enough cells to compute a robust MHB.2 signature. Proceeding with relaxed thresholds.")
+}
+
+SU5402_mhb2_markers_tbl <- FindMarkers(
+  MBHB.Control.SU5402,
+  ident.1 = WhichCells(MBHB.Control.SU5402, cells = cells_SU5402_mhb2),
+  ident.2 = WhichCells(MBHB.Control.SU5402, cells = cells_SU5402_mhb_others),
+  only.pos = TRUE,
+  logfc.threshold = 0.25
+)
+
+# Take top-N marker genes
+N <- 100
+SU5402_mhb2_markerset <- head(
+  rownames(SU5402_mhb2_markers_tbl[order(SU5402_mhb2_markers_tbl$avg_log2FC, decreasing = TRUE), ]),
+  N
+)
+SU5402_mhb2_markerset <- .ensure_features(MBHB.Control.SU5402, SU5402_mhb2_markerset)
+```
+
+```{r}
+# 2) Score every cell with AddModuleScore 
+
+set.seed(1)
+MBHB.Control.SU5402 <- AddModuleScore(
+  object = MBHB.Control.SU5402,
+  features = list(SU5402_mhb2_markerset),
+  name = "SU5402_MHB2_Score",
+  assay = "SCT"
+)
+
+# The generated column is typically "SU5402_MHB2_Score1"
+score_col <- grep("^SU5402_MHB2_Score", colnames(MBHB.Control.SU5402@meta.data), value = TRUE)[1]
+
+```
+
+```{r}
+# 3) Plot: violin across your ordered CondCluster 
+# Reuse existing CondCluster factor & ordering
+
+MBHB.Control.SU5402$CondCluster <- factor(
+  MBHB.Control.SU5402$CondCluster,
+  levels = c(
+    "Control | MHB.1","Control | MHB.2","Control | MHB.3","Control | MHB.4","Control | MHB.5",
+    "SU5402 | MHB.1","SU5402 | MHB.2","SU5402 | MHB.3","SU5402 | MHB.4","SU5402 | MHB.5"
+  )
+)
+
+p_violin_ms <- VlnPlot(
+  MBHB.Control.SU5402,
+  features = score_col,
+  group.by = "CondCluster",
+  pt.size = 0.05
+) + labs(
+  title = "ModuleScore for SU5402 MHB.2 signature (higher = more MHB.2-like)",
+  y = "ModuleScore"
+) + theme_bw(base_size = 11)
+print(p_violin_ms)
+```
+
+```{r}
+# 4) Save outputs 
+ggsave("MarkersandPlots/SU5402_MHB2_ModuleScore_violin.jpeg", p_violin_ms, width = 10, height = 5, dpi = 300)
+ggsave("MarkersandPlots/SU5402_MHB2_ModuleScore_violin.pdf", p_violin_ms, width = 10, height = 5, dpi = 300)
+```
+
+
+```{r}
+# Build and score a SU5402 MHB.2 signature
+# Background = SU5402 non-MHB.2 clusters + all Control clusters
+
+DefaultAssay(MBHB.Control.SU5402) <- "SCT"
+
+stopifnot(all(c("orig.ident", "predicted.Clusters") %in% colnames(MBHB.Control.SU5402@meta.data)))
+
+# -----------------------------
+# 1) Define SU5402 MHB.2 cells
+# -----------------------------
+
+cells_su_mhb2 <- WhichCells(
+  MBHB.Control.SU5402,
+  expression = orig.ident == "SU5402" & predicted.Clusters == "MHB.2"
+)
+
+if (length(cells_su_mhb2) < 5) {
+  warning("Few SU5402 MHB.2 cells; signature and plots may be noisy.")
+}
+
+# -----------------------------
+# 2) Define background cells
+#    Background = all SU5402 non-MHB.2 + all Control cells
+# -----------------------------
+
+cells_background <- WhichCells(
+  MBHB.Control.SU5402,
+  expression =
+    (orig.ident == "SU5402" & predicted.Clusters != "MHB.2") |
+    (orig.ident == "Control")
+)
+
+if (length(cells_background) < 5) {
+  stop("Too few background cells for FindMarkers.")
+}
+
+# -----------------------------
+# 3) Get Control clusters for plotting later
+# -----------------------------
+
+Control_clusters <- MBHB.Control.SU5402@meta.data %>%
+  filter(orig.ident == "Control") %>%
+  pull(predicted.Clusters) %>%
+  unique() %>%
+  sort()
+
+# -----------------------------
+# 4) Find SU5402 MHB.2-enriched genes
+# -----------------------------
+
+Idents(MBHB.Control.SU5402) <- "predicted.Clusters"
+
+MBHB.Control.SU5402 <- PrepSCTFindMarkers(MBHB.Control.SU5402)
+
+sig_tbl <- FindMarkers(
+  object = MBHB.Control.SU5402,
+  ident.1 = cells_su_mhb2,
+  ident.2 = cells_background,
+  only.pos = TRUE,
+  logfc.threshold = 0.25
+)
+
+# Keep only adjusted p-value significant genes
+sig_tbl_sig <- sig_tbl %>%
+  dplyr::filter(p_val_adj < 0.05)
+
+# Choose top genes by avg_log2FC
+N_sig <- 100
+
+SU5402_mhb2_genes <- head(
+  rownames(sig_tbl_sig[order(sig_tbl_sig$avg_log2FC, decreasing = TRUE), ]),
+  N_sig
+)
+
+# Make sure genes are present in the object
+SU5402_mhb2_genes <- .ensure_features(MBHB.Control.SU5402, SU5402_mhb2_genes)
+
+# Check signature genes
+length(SU5402_mhb2_genes)
+SU5402_mhb2_genes
+
+# -----------------------------
+# 5) Add SU5402 MHB.2 module score to all cells
+# -----------------------------
+
+set.seed(1)
+
+MBHB.Control.SU5402 <- AddModuleScore(
+  object = MBHB.Control.SU5402,
+  features = list(SU5402_mhb2_genes),
+  name = "SU5402_MHB2_Score",
+  assay = "SCT"
+)
+
+score_col <- grep(
+  "^SU5402_MHB2_Score",
+  colnames(MBHB.Control.SU5402@meta.data),
+  value = TRUE
+)[1]
+
+# -----------------------------
+# 6) Optional fallback: mean z-score across SU5402 MHB.2 signature genes
+# -----------------------------
+
+expr_scale <- GetAssayData(
+  MBHB.Control.SU5402,
+  assay = "SCT",
+  slot = "scale.data"
+)
+
+sig_ok <- intersect(SU5402_mhb2_genes, rownames(expr_scale))
+
+if (length(sig_ok) >= 5) {
+  zmean <- as.numeric(Matrix::colMeans(expr_scale[sig_ok, , drop = FALSE]))
+  names(zmean) <- colnames(MBHB.Control.SU5402)
+  MBHB.Control.SU5402$SU5402_MHB2_Zmean <- zmean[colnames(MBHB.Control.SU5402)]
+} else {
+  MBHB.Control.SU5402$SU5402_MHB2_Zmean <- NA_real_
+}
+
+# -----------------------------
+# 7) Build plotting groups
+#    Plot all Control clusters + SU5402 MHB.2
+# -----------------------------
+
+MBHB.Control.SU5402$Group_All <- NA_character_
+
+# Control clusters, each as its own group
+for (cl in Control_clusters) {
+  keep <- WhichCells(
+    MBHB.Control.SU5402,
+    expression = orig.ident == "Control" & predicted.Clusters == cl
+  )
+  
+  MBHB.Control.SU5402$Group_All[
+    colnames(MBHB.Control.SU5402) %in% keep
+  ] <- paste0("Control: ", cl)
+}
+
+# SU5402 MHB.2 group
+MBHB.Control.SU5402$Group_All[
+  colnames(MBHB.Control.SU5402) %in% cells_su_mhb2
+] <- "SU5402: MHB.2"
+
+# Order: all Control clusters alphabetically, then SU5402 MHB.2
+grp_levels <- c(
+  paste0("Control: ", Control_clusters),
+  "SU5402: MHB.2"
+)
+
+MBHB.Control.SU5402$Group_All <- factor(
+  MBHB.Control.SU5402$Group_All,
+  levels = grp_levels
+)
+
+cells_use <- names(na.omit(MBHB.Control.SU5402$Group_All))
+
+Idents(MBHB.Control.SU5402) <- "Group_All"
+
+# -----------------------------
+# 8) Violin plot
+# -----------------------------
+
+p_violin_y <- VlnPlot(
+  object = MBHB.Control.SU5402[, cells_use],
+  features = score_col,
+  group.by = "Group_All",
+  pt.size = 0.02
+) +
+  labs(
+    y = "SU5402 MHB.2 Module Score",
+    x = NULL
+  ) +
+  theme_bw(base_size = 10) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+print(p_violin_y)
+```
+
+```{r}
+# 4) Save outputs 
+ggsave("MarkersandPlots/SU5402_MHB2_ModuleScore_violin.jpeg", p_violin_y, width = 10, height = 5, dpi = 300)
+ggsave("MarkersandPlots/SU5402_MHB2_ModuleScore_violin.png", p_violin_y, width = 10, height = 5, dpi = 300)
+ggsave("MarkersandPlots/SU5402_MHB2_ModuleScore_violin.pdf", p_violin_y, width = 10, height = 5, dpi = 300)
+```
+
+## MHB.2 signature
+
+```{r}
+# 0) Helpers
+
+.ensure_features <- function(obj, genes, assay = DefaultAssay(obj)) {
+  keep <- intersect(genes, rownames(obj[[assay]]))
+  drop <- setdiff(genes, keep)
+  if (length(drop) > 0) message("Dropped missing genes: ", paste(drop, collapse = ", "))
+  keep
+}
+
+summarize_top_genes <- function(expr_mat, cells, topN = 50, min_detect_pct = 10) {
+  if (length(cells) == 0) return(tibble())
+  m <- expr_mat[, cells, drop = FALSE]
+  tibble(
+    Gene = rownames(expr_mat),
+    mean_expr = as.numeric(Matrix::rowMeans(m)),
+    pct_detect = as.numeric(Matrix::rowMeans(m > 0) * 100)
+  ) %>%
+    { if (min_detect_pct > 0) dplyr::filter(., pct_detect >= min_detect_pct) else . } %>%
+    arrange(desc(mean_expr), desc(pct_detect)) %>%
+    mutate(rank = row_number()) %>%
+    slice_head(n = topN)
+}
+```
+
+
+```{r}
+# 1) Define groups and build a WT MHB.2 signature
+
+DefaultAssay(MBHB.Control.SU5402) <- "SCT"
+stopifnot(all(c("orig.ident","predicted.Clusters") %in% colnames(MBHB.Control.SU5402@meta.data)))
+
+cells_su_mhb2 <- WhichCells(MBHB.Control.SU5402, expression = orig.ident == "SU5402" & predicted.Clusters == "MHB.2")
+if (length(cells_su_mhb2) < 5) warning("Few SU5402 MHB.2 cells; plots may be noisy.")
+
+# All Control clusters present
+Control_clusters <- MBHB.Control.SU5402@meta.data %>%
+  filter(orig.ident == "Control") %>% pull(predicted.Clusters) %>% unique() %>% sort()
+
+# Build signature: Control MHB.2 vs Control neighbors if present; else vs all Control except MHB.2
+Idents(MBHB.Control.SU5402) <- "predicted.Clusters"
+MBHB.Control.SU5402 <- PrepSCTFindMarkers(MBHB.Control.SU5402)
+
+cells_Control_mhb2 <- WhichCells(MBHB.Control.SU5402, expression = orig.ident == "Control" & predicted.Clusters == "MHB.2")
+
+# "neighbors" preference
+Control_neighbors <- intersect(c("MHB.1","MHB.3"), Control_clusters)
+if (length(Control_neighbors) == 0) Control_neighbors <- setdiff(Control_clusters, "MHB.2")
+if (length(Control_neighbors) == 0) stop("No Control clusters available to contrast with MHB.2.")
+
+cells_Control_neighbors <- WhichCells(MBHB.Control.SU5402, expression = orig.ident == "Control" & predicted.Clusters %in% Control_neighbors)
+
+sig_tbl <- FindMarkers(
+  MBHB.Control.SU5402,
+  ident.1 = WhichCells(MBHB.Control.SU5402, cells = cells_Control_mhb2),
+  ident.2 = WhichCells(MBHB.Control.SU5402, cells = cells_Control_neighbors),
+  only.pos = TRUE, logfc.threshold = 0.25
+)
+
+N_sig <- 100
+Control_mhb2_genes <- head(rownames(sig_tbl[order(sig_tbl$avg_log2FC, decreasing = TRUE), ]), N_sig)
+Control_mhb2_genes <- .ensure_features(MBHB.Control.SU5402, Control_mhb2_genes)
+```
+
+```{r}
+# 2) Score all cells with AddModuleScore (Control MHB.2 signature)
+
+set.seed(1)
+MBHB.Control.SU5402 <- AddModuleScore(
+  object = MBHB.Control.SU5402,
+  features = list(Control_mhb2_genes),
+  name = "Control_MHB2_Score",
+  assay = "SCT"
+)
+score_col <- grep("^Control_MHB2_Score", colnames(MBHB.Control.SU5402@meta.data), value = TRUE)[1]
+
+# Fallback: mean z-score across signature genes (optional)
+expr_scale <- GetAssayData(MBHB.Control.SU5402, assay = "SCT", slot = "scale.data")
+sig_ok <- intersect(Control_mhb2_genes, rownames(expr_scale))
+if (length(sig_ok) >= 5) {
+  zmean <- as.numeric(Matrix::colMeans(expr_scale[sig_ok, , drop = FALSE]))
+  names(zmean) <- colnames(MBHB.Control.SU5402)
+  MBHB.Control.SU5402$Control_MHB2_Zmean <- zmean[colnames(MBHB.Control.SU5402)]
+} else {
+  MBHB.Control.SU5402$Control_MHB2_Zmean <- NA_real_
+}
+```
+
+```{r}
+# 3) Violin plots: Control_MHB2 score across ALL Control clusters + SU5402 MHB.2
+
+# Build a grouping with all Control clusters individually + one SU5402 group
+MBHB.Control.SU5402$Group_All <- NA_character_
+# Control clusters (each as its own group)
+for (cl in Control_clusters) {
+  keep <- WhichCells(MBHB.Control.SU5402, expression = orig.ident == "Control" & predicted.Clusters == cl)
+  MBHB.Control.SU5402$Group_All[colnames(MBHB.Control.SU5402) %in% keep] <- paste0("Control: ", cl)
+}
+# SU5402 MHB.2 group
+MBHB.Control.SU5402$Group_All[colnames(MBHB.Control.SU5402) %in% cells_su_mhb2] <- "SU5402: MHB.2"
+
+# Order: all Control clusters (alpha) then SU5402 MHB.2 last
+grp_levels <- c(paste0("Control: ", Control_clusters), "SU5402: MHB.2")
+MBHB.Control.SU5402$Group_All <- factor(MBHB.Control.SU5402$Group_All, levels = grp_levels)
+
+cells_use <- names(na.omit(MBHB.Control.SU5402$Group_All))
+Idents(MBHB.Control.SU5402) <- "Group_All"
+
+p_violin_y <- VlnPlot(
+  MBHB.Control.SU5402[, cells_use],
+  features = score_col,
+  group.by = "Group_All",
+  pt.size = 0.02
+) + labs(
+  y = "ModuleScore", 
+  x = NULL
+) + theme_bw(base_size = 10) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+print(p_violin_y)
+
+# optional z-mean violin
+if ("Control_MHB2_Zmean" %in% colnames(MBHB.Control.SU5402@meta.data)) {
+  p_violin_z <- VlnPlot(
+    MBHB.Control.SU5402[, cells_use],
+    features = "Control_MHB2_Zmean",
+    group.by = "Group_All",
+    pt.size = 0.02
+  ) + labs(
+    title = "Mean z-score for Control MHB.2 signature",
+    y = "Mean z-score", x = NULL
+  ) + theme_bw(base_size = 10) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1))
+  print(p_violin_z)
+}
+```
+
+```{r}
+ggsave("MarkersandPlots/Control_MHB2_ModuleScore_p_violin_y.jpeg", p_violin_y, width = 10, height = 5, dpi = 300)
+ggsave("MarkersandPlots/Control_MHB2_ModuleScore_p_violin_y.pdf", p_violin_y, width = 10, height = 5, dpi = 300)
+
+ggsave("MarkersandPlots/Control_MHB2_ModuleScore_p_violin_z.jpeg", p_violin_z, width = 10, height = 5, dpi = 300)
+ggsave("MarkersandPlots/Control_MHB2_ModuleScore_p_violin_z.pdf", p_violin_z, width = 10, height = 5, dpi = 300)
+```
+
+
+```{r}
+# 4) Top marker genes by mean expression for SU5402 MHB.2 and EACH Control cluster
+library(conflicted)
+conflicts_prefer(dplyr::filter)
+conflicts_prefer(dplyr::select)
+
+expr_log <- GetAssayData(MBHB.Control.SU5402, assay = "SCT", slot = "data")
+# (optional) limit to HVGs
+hvg <- tryCatch(VariableFeatures(MBHB.Control.SU5402), error = function(e) NULL)
+if (!is.null(hvg) && length(hvg) > 0) {
+  expr_log <- expr_log[intersect(rownames(expr_log), hvg), , drop = FALSE]
+}
+
+topN <- 50
+min_detect_pct <- 10
+
+# SU5402 MHB.2
+top_su_mhb2 <- summarize_top_genes(expr_log, cells_su_mhb2, topN = topN, min_detect_pct = min_detect_pct)
+cat("\n=== Top ", nrow(top_su_mhb2), " by mean expr: SU5402 MHB.2 ===\n", sep = "")
+print(top_su_mhb2 %>% select(rank, Gene, mean_expr, pct_detect), n = nrow(top_su_mhb2))
+
+# Each Control cluster
+top_by_Control_cluster <- map(Control_clusters, function(cl) {
+  cells <- WhichCells(MBHB.Control.SU5402, expression = orig.ident == "Control" & predicted.Clusters == cl)
+  summarize_top_genes(expr_log, cells, topN = topN, min_detect_pct = min_detect_pct) %>%
+    mutate(Control_cluster = cl, .before = 1)
+}) %>% bind_rows()
+
+# Print a compact preview per cluster (top 10 lines per cluster)
+cat("\n=== Compact previews: top-by-mean for each Control cluster (first 10 rows per cluster) ===\n")
+top_by_Control_cluster %>%
+  group_by(Control_cluster) %>%
+  slice_head(n = 10) %>%
+  ungroup() %>%
+  select(Control_cluster, rank, Gene, mean_expr, pct_detect) %>%
+  print(n = 10 * length(Control_clusters))
+```
+
+
+```{r}
+# 5) Overlap summary with Control MHB.2 top list
+
+top_Control_mhb2 <- top_by_Control_cluster %>% filter(Control_cluster == "MHB.2")
+if (nrow(top_Control_mhb2) > 0) {
+  overlap_tbl <- full_join(
+    top_Control_mhb2 %>% select(Gene, rank_ControlMHB2 = rank, mean_ControlMHB2 = mean_expr, pct_ControlMHB2 = pct_detect),
+    top_su_mhb2 %>% select(Gene, rank_SU = rank, mean_SU = mean_expr, pct_SU = pct_detect),
+    by = "Gene"
+  ) %>%
+    mutate(in_overlap = !is.na(rank_ControlMHB2) & !is.na(rank_SU)) %>%
+    arrange(desc(in_overlap), rank_ControlMHB2, rank_SU)
+
+  cat("\n=== Overlap: Control MHB.2 vs SU5402 MHB.2 (top-by-mean lists) ===\n")
+  print(overlap_tbl %>% filter(in_overlap) %>%
+          select(Gene, rank_ControlMHB2, rank_SU, mean_ControlMHB2, mean_SU, pct_ControlMHB2, pct_SU),
+        n = sum(overlap_tbl$in_overlap))
+  cat("\nTotal overlap genes: ",
+      sum(overlap_tbl$in_overlap), " / ",
+      length(unique(c(top_Control_mhb2$Gene, top_su_mhb2$Gene))), "\n", sep = "")
+} else {
+  cat("\nNo Control MHB.2 cluster found among Control clusters; skipping overlap summary.\n")
+}
+```
+
+```{r}
+# 6) Save outputs
+
+ggsave("MarkersandPlots/Control_MHB2_ModuleScore_violin_ALLControl_vs_SU5402MHB2.png", p_violin_y, width = 11, height = 5, dpi = 300)
+ if (exists("p_violin_z")) ggsave("MarkersandPlots/Control_MHB2_Zmean_violin_ALLControl_vs_SU5402MHB2.png", p_violin_z, width = 11, height = 5, dpi = 300)
+ write.csv(top_su_mhb2, "MarkersandPlots/TopByMean_SU5402_MHB2.csv", row.names = FALSE)
+ write.csv(top_by_Control_cluster, "MarkersandPlots/TopByMean_Control_byCluster.csv", row.names = FALSE)
+ if (exists("overlap_tbl")) write.csv(overlap_tbl, "MarkersandPlots/TopByMean_overlap_Control_MHB2_vs_SU5402_MHB2.csv", row.names = FALSE)
+```
+
+# 14. MHB.2 Volcano Plot
+
+```{r}
+ref_umap_plot <- DimPlot2(MBHB.Control.SU5402, cols = my_colors3, reduction = "ref.umap", group.by = "predicted.Clusters", split.by = "orig.ident", label = TRUE, repel = TRUE) 
+ref_umap_plot
+ggsave("MarkersandPlots/ref_umap_plot.pdf", ref_umap_plot, width = 11, height = 5, dpi = 300)
+ggsave("MarkersandPlots/ref_umap_plot.jpeg", ref_umap_plot, width = 11, height = 5, dpi = 300)
+```
+
+```{r}
+table(MBHB.Control.SU5402$predicted.Clusters,MBHB.Control.SU5402$orig.ident)
+```
+
+```{r}
+MBHB.Control.SU5402$Sample_Cluster <- paste(MBHB.Control.SU5402$orig.ident,MBHB.Control.SU5402$predicted.Clusters)
+```
+
+```{r}
+Idents(MBHB.Control.SU5402) <- "Sample_Cluster"
+
+DefaultAssay(MBHB.Control.SU5402) <- "SCT"
+
+MBHB.Control.SU5402 <- PrepSCTFindMarkers(MBHB.Control.SU5402)
+```
+
+```{r}
+markers_list <- list()
+
+for(cluster in c("FB", "MB", "MHB.2", "MHB.3", "r1", "r3", "r4", "r6", "Neuron", "Ciliated")){
+  try({
+    markers_list[[cluster]] <- FindMarkers(MBHB.Control.SU5402, ident.1 = paste("Control", cluster), ident.2 = paste("SU5402", cluster))
+  })
+}
+```
+
+```{r}
+openxlsx::write.xlsx(markers_list, file = "MarkersandPlots/Sample_Cluster_markers_list_v7.xlsx", rowNames=T)
+```
+
+```{r}
+cluster = "MHB.2"
+plot_MHB.2_p_val <- EnhancedVolcano(markers_list[[cluster]], subtitle = "", 
+                         lab = rownames(markers_list[[cluster]]),
+                         x = "avg_log2FC",
+                         y = "p_val",
+                         
+                        pCutoff = 0.05,
+                        FCcutoff = 0.25,
+                       
+                       xlab = "log2FC",
+                       ylab = "log10 p_val",
+                         title = paste(cluster, "Volcano Plot"))
+plot_MHB.2_p_val <- plot_MHB.2_p_val + theme_classic()
+plot_MHB.2_p_val
+
+ggsave("MarkersandPlots/Volcano_plot_MHB.2_p_val.pdf", plot_MHB.2_p_val)
+ggsave("MarkersandPlots/Volcano_plot_MHB.2_p_val.jpeg", plot_MHB.2_p_val)
+```
+
+
+```{r}
+MHB_genes <- c("oga", "pax3a", "sema6e", "tcf7l2", "lef1", "fgfr3", "epha7", "robo3", "sox6", "alcama", "epha4a", "slit2", "mt-co3", 
+  "wnt8b", "crb2a", "wnt3", "her5", "wnt1", "otx1", "nova2", "pou3f3b", "pou3f3a", "stat3", 
+      "dusp6", "fgfr1b", "pax5", "pax2b", "pax2a", "en2b", "il17rd"
+)
+
+MHB_genes_present <- MHB_genes[
+  MHB_genes %in% rownames(markers_list[[cluster]])
+]
+
+plot_MHB2_p_val_selected2 <- EnhancedVolcano(
+  markers_list[[cluster]],
+  subtitle = "",
+  lab = rownames(markers_list[[cluster]]),
+  selectLab = MHB_genes_present,
+  x = "avg_log2FC",
+  y = "p_val",
+  pCutoff = 0.05,
+  FCcutoff = 0.25,
+  xlab = "log2FC",
+  ylab = "-log10 p_val",
+  boxedLabels = TRUE,
+  title = paste(cluster, "Volcano Plot"),
+  drawConnectors = TRUE,
+  widthConnectors = 0.5,
+  max.overlaps = Inf
+) +
+  theme_classic()
+
+plot_MHB2_p_val_selected2
+
+ggsave("MarkersandPlots/Volcano_plot_MHB2_p_val_selected2.pdf", plot_MHB2_p_val_selected2)
+ggsave("MarkersandPlots/Volcano_plot_MHB2_p_val_selected2.jpeg", plot_MHB2_p_val_selected2)
+```
+
+```{r}
+MHB_genes <- c("oga", "pax3a", "sema6e", "tcf7l2", "lef1", "fgfr3", "epha7", "robo3", "sox6","slit2", "alcama", "epha4a", "mt-co3", "plxna3", "nr2f5", "cdh7a", "sesn3",
+  "wnt8b", "crb2a", "wnt3", "her5", "wnt1", "otx1", "nova2", "pou3f3b", "pou3f3a", "stat3", 
+      "dusp6", "fgfr1b", "pax5", "pax2b", "pax2a", "en2b", "il17rd"
+)
+
+MHB_genes_present <- MHB_genes[
+  MHB_genes %in% rownames(markers_list[[cluster]])
+]
+
+plot_MHB2_p_val_selected3 <- EnhancedVolcano(
+  markers_list[[cluster]],
+  subtitle = "",
+  lab = rownames(markers_list[[cluster]]),
+  selectLab = MHB_genes_present,
+  x = "avg_log2FC",
+  y = "p_val",
+  pCutoff = 0.05,
+  FCcutoff = 0.25,
+  xlab = "log2FC",
+  ylab = "log10 p_val",
+  boxedLabels = TRUE,
+  labSize = 3.7,
+  title = paste(cluster, "Volcano Plot"),
+  drawConnectors = TRUE,
+  widthConnectors = 0.6,
+  maxoverlapsConnectors = Inf,
+  max.overlaps = Inf)
+
+plot_MHB2_p_val_selected3 <- plot_MHB2_p_val_selected3 + theme_classic() + ylim(0,18)
+plot_MHB2_p_val_selected3
+
+ggsave("MarkersandPlots/Volcano_plot_MHB2_p_val_selected3.pdf", plot = plot_MHB2_p_val_selected3)
+ggsave("MarkersandPlots/Volcano_plot_MHB2_p_val_selected3.jpeg", plot = plot_MHB2_p_val_selected3)
+```
+
+```{r}
+MHB_genes <- c("oga", "pax3a", "sema6e", "tcf7l2", "lef1", "fgfr3", "epha7", "robo3", "sox6","slit2", "alcama", "epha4a", "mt-co3", "plxna3", "nr2f5", "cdh7a", "sesn3",
+  "wnt8b", "crb2a", "wnt3", "her5", "wnt1", "otx1", "nova2", "pou3f3b", "pou3f3a", "stat3", 
+      "dusp6", "fgfr1b", "pax5", "pax2b", "pax2a", "en2b", "il17rd"
+)
+
+MHB_genes_present <- MHB_genes[
+  MHB_genes %in% rownames(markers_list[[cluster]])
+]
+
+plot_MHB2_p_val_selected6 <- EnhancedVolcano(
+  markers_list[[cluster]],
+  subtitle = "",
+  lab = rownames(markers_list[[cluster]]),
+  selectLab = MHB_genes_present,
+  x = "avg_log2FC",
+  y = "p_val",
+  pCutoff = 0.05,
+  FCcutoff = 0.25,
+  xlab = "log2FC",
+  ylab = "log10 p_val",
+  boxedLabels = TRUE,
+  labSize = 3.7,
+  title = paste(cluster, "Volcano Plot"),
+  drawConnectors = TRUE,
+  widthConnectors = 0.6,
+  maxoverlapsConnectors = Inf,
+  max.overlaps = Inf)
+
+plot_MHB2_p_val_selected6 <- plot_MHB2_p_val_selected6 + theme_classic() + ylim(0,19)
+plot_MHB2_p_val_selected6
+
+ggsave("MarkersandPlots/Volcano_plot_MHB2_p_val_selected6.pdf", plot = plot_MHB2_p_val_selected6)
+ggsave("MarkersandPlots/Volcano_plot_MHB2_p_val_selected6.jpeg", plot = plot_MHB2_p_val_selected6)
+```
+
+```{r}
+DefaultAssay(MBHB.Control.SU5402) <- "SCT"
+
+# Make Sample_Cluster column
+MBHB.Control.SU5402$Sample_Cluster <- paste(
+  MBHB.Control.SU5402$orig.ident,
+  MBHB.Control.SU5402$predicted.Clusters,
+  sep = "_"
+)
+
+# Select only Control MHB.2 and SU5402 MHB.2 cells
+cells_Control_SU5402_MHB2 <- WhichCells(
+  MBHB.Control.SU5402,
+  expression =
+    predicted.Clusters == "MHB.2" &
+    orig.ident %in% c("Control", "SU5402")
+)
+
+# Subset object first
+MHB2_Control_SU5402_subset <- subset(
+  MBHB.Control.SU5402,
+  cells = cells_Control_SU5402_MHB2
+)
+```
+
+
+```{r}
+identity_check_genes <- c(
+  # Core MHB / IsO
+  "pax2a", "pax2b", "pax5", "en2a", "en2b", "fgf8a", "fgf8b", "dusp6", "il17rd", 
+
+  # Midbrain
+  "otx1", "otx2a", "otx2b", "wnt1", "her5", "lmx1ba", "lmx1bb", 
+
+  # Hindbrain / rhombomere
+  "gbx1", "gbx2", "ism1", "fgf3r", "nr2f2", "nr2f5", "irx1b", "vgll3", "hoxa2b", "hoxb1a", "egr2b", "mafba", "epha4a", "efnb2b",  
+
+  # Neuronal / axon guidance
+  "sox5", "sox6", "robo3", "slit2", "sema6e", "plxna3",
+  "epha7", "cdh7a", "dcc", "marcksl1a", 
+
+  # RA / posterior neural
+  "rarga", "rxraa", "aldh1a2", "cyp26c1"
+)
+
+identity_check_genes <- identity_check_genes[
+  identity_check_genes %in% rownames(MHB2_Control_SU5402_subset[["SCT"]])
+]
+```
+
+```{r, width = 10, height = 5}
+DotPlot_SU5402_MHB2_identity_check <- DotPlot(
+  MHB2_Control_SU5402_subset,
+  features = identity_check_genes,
+  group.by = "Sample_Cluster",
+  assay = "SCT"
+) +
+  RotatedAxis() +
+  ggtitle("Identity Check: Control MHB.2 vs SU5402 MHB.2") +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+DotPlot_SU5402_MHB2_identity_check
+```
+
+```{r}
+DotPlot_SU5402_MHB2_identity_check <- DotPlot(
+  MHB2_Control_SU5402_subset,
+  features = identity_check_genes,
+  group.by = "Sample_Cluster",
+  assay = "SCT"
+) +
+  RotatedAxis() +
+  ggtitle("Identity Check: Control MHB.2 vs SU5402 MHB.2") +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    axis.text.x = element_text(angle = 60, hjust = 1, size = 8),
+    axis.text.y = element_text(size = 10)
+  )
+
+DotPlot_SU5402_MHB2_identity_check
+```
+
+
+```{r, fig.height=5, fig.width=10}
+DotPlot_3 <- DotPlot(MHB2_Control_SU5402_subset, 
+  features = identity_check_genes,
+  group.by = "Sample_Cluster",
+  cols = c("blue", "red"), 
+  assay = "SCT"
+) + RotatedAxis() + ggtitle("Identity Check: Control MHB.2 vs SU5402 MHB.2") + scale_x_discrete(guide = guide_axis(check.overlap = F)) + theme(plot.title = element_text(hjust = 0.5)
+  )
+
+DotPlot_3
+ggsave(filename = "MarkersandPlots/DotPlot_3.pdf", plot = DotPlot_3, width = 30, height = 15, units = "cm")
+ggsave(filename = "MarkersandPlots/DotPlot_3.jpeg", plot = DotPlot_3, width = 30, height = 15, units = "cm")
+```
+
+```{r, fig.height=5, fig.width=10}
+DotPlot_6 <- DotPlot(MHB2_Control_SU5402_subset, 
+  features = identity_check_genes,
+  group.by = "Sample_Cluster",
+  cols = c("blue", "red"), 
+  assay = "SCT"
+) + RotatedAxis() + ggtitle("") + scale_x_discrete(guide = guide_axis(check.overlap = F)) + theme(plot.title = element_text(hjust = 0.5)
+  )
+
+DotPlot_6
+ggsave(filename = "MarkersandPlots/DotPlot_6.pdf", plot = DotPlot_6, width = 30, height = 8.5, units = "cm")
+ggsave(filename = "MarkersandPlots/DotPlot_6.jpeg", plot = DotPlot_6, width = 30, height = 8.5, units = "cm")
+```
+
+
+```{r}
+table(
+  MHB2_Control_SU5402_subset$orig.ident,
+  MHB2_Control_SU5402_subset$predicted.Clusters
+)
+```
+
+## Sig pval adj only
+
+```{r}
+# Start with your identity gene list
+identity_check_genes <- c(
+  # Core MHB / IsO
+  "pax2a", "pax2b", "pax5", "en1a", "en1b", "en2a", "en2b", "fgf8a", "fgf8b", "dusp6", "il17rd", 
+
+  # Midbrain
+  "otx1", "otx2a", "otx2b", "wnt1", "lmx1ba", "lmx1bb", "her5", 
+
+  # Hindbrain / rhombomere
+  "gbx1", "gbx2", "ism1", "fgf3r", "nr2f2", "nr2f5", "irx1b", "vgll3", "hoxa2b", "hoxb1a", "egr2b", "mafba", "epha4a", "efnb2b",  
+
+  # Neuronal / axon guidance
+  "sox5", "sox6", "robo3", "slit2", "sema6e", "plxna3",
+  "epha7", "cdh7a", "dcc", "marcksl1a", 
+
+  # RA / posterior neural
+  "rarga", "rxraa", "aldh1a2", "cyp26c1"
+)
+```
+
+```{r}
+cluster <- "MHB.2"
+
+markers_df <- markers_list[[cluster]]
+markers_df$gene <- rownames(markers_df)
+
+identity_check_genes_sig <- markers_df %>%
+  filter(
+    gene %in% identity_check_genes,
+    p_val_adj < 0.05
+  ) %>%
+  arrange(p_val_adj, desc(abs(avg_log2FC))) %>%
+  pull(gene)
+
+identity_check_genes_sig
+```
+
+```{r}
+identity_check_genes_sig <- identity_check_genes_sig[
+  identity_check_genes_sig %in% rownames(MHB2_Control_SU5402_subset[["SCT"]])
+]
+```
+
+```{r}
+DotPlot_identity_check_sig <- DotPlot(
+  MHB2_Control_SU5402_subset,
+  features = identity_check_genes_sig,
+  group.by = "Sample_Cluster",
+  cols = c("blue", "red"), 
+  assay = "SCT"
+) +
+  RotatedAxis() +
+  ggtitle("Adjusted p-value Significant Identity Genes") +
+  theme_classic() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 9)
+  )
+
+DotPlot_identity_check_sig
+
+ggsave(filename = "MarkersandPlots/DotPlot_identity_check_sig.pdf", plot = DotPlot_identity_check_sig, width = 30, height = 15, units = "cm")
+ggsave(filename = "MarkersandPlots/DotPlot_identity_check_sig.jpeg", plot = DotPlot_identity_check_sig)
+```
+
+
+# 15. Heatmap with Similarity Scores
+
+```{r, fig.width=10, fig.height=5}
+DimPlot2(Control, cols = my_colors3, reduction = "ref.umap", group.by = "predicted.Clusters", label = T, label.size = 3, theme = list(NoLegend(), labs(title = "Control")))
+```
+
+```{r}
+table(Control$wsnn_res.8)
+```
+
+```{r}
+table(Control$predicted.Clusters)
+```
+
+```{r, fig.width=10, fig.height=5}
+DimPlot2(SU5402, cols = my_colors3, reduction = "ref.umap", group.by = "predicted.Clusters", label = T, label.size = 3, theme = list(NoLegend(), labs(title = "SU5402")))
+```
+
+```{r}
+table(SU5402$wsnn_res.3.5)
+```
+
+```{r}
+table(SU5402$predicted.Clusters)
+```
+
+```{r}
+Idents(Control) <- "predicted.Clusters"
+Idents(SU5402) <- "predicted.Clusters"
+```
+
+
+```{r}
+table(Idents(Control))
+```
+
+```{r}
+table(Idents(SU5402))
+```
+
+```{r}
+DefaultAssay(Control)
+```
+
+```{r}
+DefaultAssay(SU5402)
+```
+
+```{r}
+clusters_use_Control <- c("MB", "MHB.2", "r1")
+clusters_use_SU5402 <- c("MB", "MHB.2", "r1")
+
+Control_subset <- subset(Control, idents = clusters_use_Control)
+SU5402_subset <- subset(SU5402, idents = clusters_use_SU5402)
+```
+
+```{r}
+table(Idents(Control_subset))
+```
+
+```{r}
+table(Idents(SU5402_subset))
+```
+
+## clusterFoldSimilarity
+
+```{r, fig.width=10, fig.height=10}
+singlecellObjectList <- list(Control_subset, SU5402_subset)
+similarityTable <- clusterFoldSimilarity(scList=singlecellObjectList, 
+                                         sampleNames=c("Control", "SU5402"),
+                                         topN=1, 
+                                         nSubsampling=16)
+```
+
+```{r}
+similarityTable
+```
+
+```{r, fig.width=10, fig.height=10}
+cellCommunities <- findCommunitiesSimmilarity(similarityTable = similarityTable)
+```
+
+```{r, fig.width=10, fig.height=10}
+similarityTableAllValues <- clusterFoldSimilarity(scList=singlecellObjectList, 
+                                                  sampleNames=c("Control", "SU5402"), 
+                                                  topN=Inf,
+                                                  nSubsampling=16)
+```
+
+```{r}
+print(similarityTableAllValues)
+```
+
+```{r}
+dataset1 <- "Control"
+dataset2 <- "SU5402"
+similarityTable2 <- similarityTableAllValues %>% 
+  filter(datasetL == dataset1 & datasetR == dataset2) %>% 
+  arrange(desc(clusterL), clusterR) #desc(clusterL) puts the y-axis in reverse aphebetical order in the heatmap below. Change as desired.
+cls <- unique(similarityTable2$clusterL)
+cls2 <- unique(similarityTable2$clusterR)
+similarityMatrixAll <- t(matrix(similarityTable2$similarityValue, ncol=length(unique(similarityTable2$clusterL))))
+rownames(similarityMatrixAll) <- cls
+colnames(similarityMatrixAll) <- cls2
+similarityMatrixAll
+```
+
+```{r, fig.height=7, fig.width=10}
+p9 <- Heatmap(similarityMatrixAll, angle = 90) + labs(x = "SU5402 clusters", y = "Control clusters")
+p9
+ggsave(filename = "MarkersandPlots/p9_heatmap_similarity_table_scores.pdf", plot = p9)
+ggsave(filename = "MarkersandPlots/p9_heatmap_similarity_table_scores.jpeg", plot = p9)
+```
+
+
+```{r, fig.width=10, fig.height=10}
+sim_df <- as.data.frame(similarityMatrixAll)
+sim_df
+openxlsx::write.xlsx(sim_df, file = "MarkersandPlots/similarity_matrix_scores.xlsx", rowNames = T)
+```
+
+## Save RDS file
+```{r}
+MBHB.Control.SU5402 <- UpdateSeuratObject(MBHB.Control.SU5402)
+saveRDS(MBHB.Control.SU5402, file = "RDSfiles/MBHB.Control.SU5402_June_2026.RDS")
+```
+
+# 16. GO term enrichment analysis 
+
+## Dot plot 
+
+```{r}
+############################################################
+## GO enrichment for SU5402 MHB.2 vs Control MHB.2
+## Requires: Seurat object = MBHB.Control.SU5402
+## Metadata columns: orig.ident, predicted.Clusters
+############################################################
+
+## 1) Set assay and identities
+DefaultAssay(MBHB.Control.SU5402) <- "SCT"
+
+MBHB.Control.SU5402$Sample_Cluster <- paste(
+  MBHB.Control.SU5402$orig.ident,
+  MBHB.Control.SU5402$predicted.Clusters
+)
+
+Idents(MBHB.Control.SU5402) <- "Sample_Cluster"
+
+## Check names
+table(MBHB.Control.SU5402$Sample_Cluster)
+
+## 2) Differential expression: SU5402 MHB.2 vs Control MHB.2
+deg_mhb2 <- FindMarkers(
+  MBHB.Control.SU5402,
+  ident.1 = "SU5402 MHB.2",
+  ident.2 = "Control MHB.2",
+  assay = "SCT",
+  slot = "data",
+  only.pos = FALSE,
+  min.pct = 0.10,
+  logfc.threshold = 0.25
+)
+
+deg_mhb2$gene <- rownames(deg_mhb2)
+
+## 3) Split significant genes by direction
+sig_deg <- deg_mhb2 %>%
+  filter(p_val_adj < 0.05)
+
+su5402_genes <- sig_deg %>%
+  filter(avg_log2FC > 0) %>%
+  pull(gene) %>%
+  unique()
+
+control_genes <- sig_deg %>%
+  filter(avg_log2FC < 0) %>%
+  pull(gene) %>%
+  unique()
+
+cat("SU5402-enriched genes:", length(su5402_genes), "\n")
+cat("Control-enriched genes:", length(control_genes), "\n")
+
+## 4) Define background universe
+## Using all genes tested in this DE comparison is better than using the whole genome.
+universe_genes <- rownames(deg_mhb2)
+
+## 5) Convert zebrafish gene symbols to Entrez IDs
+gene_map <- bitr(
+  unique(c(su5402_genes, control_genes, universe_genes)),
+  fromType = "SYMBOL",
+  toType = "ENTREZID",
+  OrgDb = org.Dr.eg.db
+)
+
+su5402_entrez <- gene_map %>%
+  filter(SYMBOL %in% su5402_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+control_entrez <- gene_map %>%
+  filter(SYMBOL %in% control_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+universe_entrez <- gene_map %>%
+  filter(SYMBOL %in% universe_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+cat("Mapped SU5402 genes:", length(su5402_entrez), "\n")
+cat("Mapped Control genes:", length(control_entrez), "\n")
+cat("Mapped universe genes:", length(universe_entrez), "\n")
+
+## 6) Run GO Biological Process enrichment
+ego_su5402_BP <- enrichGO(
+  gene = su5402_entrez,
+  universe = universe_entrez,
+  OrgDb = org.Dr.eg.db,
+  keyType = "ENTREZID",
+  ont = "BP",
+  pAdjustMethod = "BH",
+  pvalueCutoff = 0.05,
+  qvalueCutoff = 0.20,
+  readable = TRUE
+)
+
+ego_control_BP <- enrichGO(
+  gene = control_entrez,
+  universe = universe_entrez,
+  OrgDb = org.Dr.eg.db,
+  keyType = "ENTREZID",
+  ont = "BP",
+  pAdjustMethod = "BH",
+  pvalueCutoff = 0.05,
+  qvalueCutoff = 0.20,
+  readable = TRUE
+)
+
+## 7) View results
+head(as.data.frame(ego_su5402_BP), 20)
+head(as.data.frame(ego_control_BP), 20)
+
+## 8) Save results
+write.csv(
+  as.data.frame(ego_su5402_BP),
+  "MarkersandPlots/GO_BP_SU5402_enriched_MHB2_vs_Control_MHB2.csv",
+  row.names = FALSE
+)
+
+write.csv(
+  as.data.frame(ego_control_BP),
+  "MarkersandPlots/GO_BP_Control_enriched_MHB2_vs_SU5402_MHB2.csv",
+  row.names = FALSE
+)
+
+## 9) Plot GO results
+p_su5402 <- dotplot(
+  ego_su5402_BP,
+  showCategory = 20
+) +
+  ggtitle("GO BP: SU5402-enriched genes in MHB.2") +
+  theme(plot.title = element_text(hjust = 0.5))
+
+p_control <- dotplot(
+  ego_control_BP,
+  showCategory = 20
+) +
+  ggtitle("GO BP: Control-enriched genes in MHB.2") +
+  theme(plot.title = element_text(hjust = 0.5))
+
+p_su5402
+p_control
+
+ggsave(
+  "MarkersandPlots/GO_BP_SU5402_enriched_MHB2_dotplot.pdf",
+  p_su5402,
+  width = 8,
+  height = 6
+)
+
+ggsave(filename = "MarkersandPlots/GO_BP_SU5402_enriched_MHB2_dotplot.jpeg", plot = p_su5402, width = 7, height = 8, dpi = 300)
+
+ggsave(
+  "MarkersandPlots/GO_BP_Control_enriched_MHB2_dotplot.pdf",
+  p_control,
+  width = 8,
+  height = 6
+)
+
+ggsave(filename = "MarkersandPlots/GO_BP_Control_enriched_MHB2_dotplot.jpeg", plot = p_control, width = 7, height = 8, dpi = 300)
+
+############################################################
+## 10) Optional: compare both gene lists in one plot
+############################################################
+
+gene_list_compare <- list(
+  SU5402_enriched_MHB2 = su5402_entrez,
+  Control_enriched_MHB2 = control_entrez
+)
+
+ego_compare_BP <- compareCluster(
+  geneCluster = gene_list_compare,
+  fun = "enrichGO",
+  universe = universe_entrez,
+  OrgDb = org.Dr.eg.db,
+  keyType = "ENTREZID",
+  ont = "BP",
+  pAdjustMethod = "BH",
+  pvalueCutoff = 0.05,
+  qvalueCutoff = 0.20,
+  readable = TRUE
+)
+
+p_compare <- dotplot(
+  ego_compare_BP,
+  showCategory = 15
+) +
+  ggtitle("GO BP comparison: SU5402 vs Control MHB.2-enriched genes") +
+  theme(plot.title = element_text(hjust = 0.5))
+
+p_compare
+
+ggsave(
+  "MarkersandPlots/GO_BP_compare_SU5402_Control_MHB2_dotplot.pdf",
+  p_compare,
+  width = 10,
+  height = 7
+)
+
+ggsave(filename = "MarkersandPlots/GO_BP_compare_SU5402_Control_MHB2_dotplot.jpeg", plot = p_compare, width = 8, height = 10, dpi = 300)
+
+write.csv(
+  as.data.frame(ego_compare_BP),
+  "MarkersandPlots/GO_BP_compare_SU5402_Control_MHB2.csv",
+  row.names = FALSE
+)
+```
+
+## Bar graph
+
+```{r}
+############################################################
+## GO BP compare plot as bar lines, adjusted p-value version
+############################################################
+
+############################################################
+## 1) Differential expression: SU5402 MHB.2 vs Control MHB.2
+############################################################
+
+DefaultAssay(MBHB.Control.SU5402) <- "SCT"
+
+MBHB.Control.SU5402$Sample_Cluster <- paste(
+  MBHB.Control.SU5402$orig.ident,
+  MBHB.Control.SU5402$predicted.Clusters
+)
+
+Idents(MBHB.Control.SU5402) <- "Sample_Cluster"
+
+deg_mhb2 <- FindMarkers(
+  MBHB.Control.SU5402,
+  ident.1 = "SU5402 MHB.2",
+  ident.2 = "Control MHB.2",
+  assay = "SCT",
+  slot = "data",
+  only.pos = FALSE,
+  min.pct = 0.10,
+  logfc.threshold = 0.25
+)
+
+deg_mhb2$gene <- rownames(deg_mhb2)
+
+############################################################
+## 2) Keep adjusted p-value significant genes only
+############################################################
+
+sig_deg <- deg_mhb2 %>%
+  filter(p_val_adj < 0.05)
+
+su5402_genes <- sig_deg %>%
+  filter(avg_log2FC > 0) %>%
+  pull(gene) %>%
+  unique()
+
+control_genes <- sig_deg %>%
+  filter(avg_log2FC < 0) %>%
+  pull(gene) %>%
+  unique()
+
+cat("SU5402-enriched genes, adjusted p < 0.05:", length(su5402_genes), "\n")
+cat("Control-enriched genes, adjusted p < 0.05:", length(control_genes), "\n")
+
+############################################################
+## 3) Convert gene symbols to Entrez IDs
+############################################################
+
+universe_genes <- rownames(deg_mhb2)
+
+gene_map <- bitr(
+  unique(c(su5402_genes, control_genes, universe_genes)),
+  fromType = "SYMBOL",
+  toType = "ENTREZID",
+  OrgDb = org.Dr.eg.db
+)
+
+su5402_entrez <- gene_map %>%
+  filter(SYMBOL %in% su5402_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+control_entrez <- gene_map %>%
+  filter(SYMBOL %in% control_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+universe_entrez <- gene_map %>%
+  filter(SYMBOL %in% universe_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+############################################################
+## 4) compareCluster GO enrichment
+############################################################
+
+gene_list_compare <- list(
+  SU5402_enriched_MHB2 = su5402_entrez,
+  Control_enriched_MHB2 = control_entrez
+)
+
+ego_compare_BP <- compareCluster(
+  geneCluster = gene_list_compare,
+  fun = "enrichGO",
+  universe = universe_entrez,
+  OrgDb = org.Dr.eg.db,
+  keyType = "ENTREZID",
+  ont = "BP",
+  pAdjustMethod = "BH",
+  pvalueCutoff = 0.05,
+  qvalueCutoff = 0.20,
+  readable = TRUE
+)
+
+############################################################
+## 5) Keep adjusted GO terms only
+############################################################
+
+go_compare_BP_plot <- as.data.frame(ego_compare_BP) %>%
+  filter(p.adjust < 0.05) %>%
+  group_by(Cluster) %>%
+  slice_min(order_by = p.adjust, n = 15) %>%
+  ungroup() %>%
+  mutate(
+    minus_log10_padj = -log10(p.adjust),
+    Description = factor(Description, levels = rev(unique(Description)))
+  )
+
+write.csv(
+  go_compare_BP_plot,
+  "MarkersandPlots/GO_BP_compare_SU5402_Control_MHB2_adjusted_pvalue_0.05.csv",
+  row.names = FALSE
+)
+
+############################################################
+## 6) Bar-line GO plot, no dots
+############################################################
+
+p_compare_bar_lines <- ggplot(
+  go_compare_BP_plot,
+  aes(
+    y = Description,
+    x = minus_log10_padj,
+    color = p.adjust
+  )
+) +
+  geom_segment(
+    aes(
+      x = 0,
+      xend = minus_log10_padj,
+      y = Description,
+      yend = Description
+    ),
+    linewidth = 4,
+    lineend = "round"
+  ) +
+  facet_wrap(~Cluster, scales = "free_y") +
+  labs(
+    title = "GO BP comparison: SU5402 vs Control MHB.2",
+    x = expression(-log[10]("adjusted p-value")),
+    y = "GO biological process",
+    color = "Adjusted p-value"
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    strip.text = element_text(size = 11, face = "bold"),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 10)
+  )
+
+p_compare_bar_lines
+
+ggsave(
+  "MarkersandPlots/GO_BP_compare_SU5402_Control_MHB2_adjusted_pvalue_bar_lines.pdf",
+  p_compare_bar_lines,
+  width = 12,
+  height = 8
+)
+```
+
+```{r}
+############################################################
+## Alternative GO comparison visualization:
+## Heatmap / tile plot using adjusted p-value
+############################################################
+
+
+## Convert compareCluster result to data frame
+go_compare_BP_df <- as.data.frame(ego_compare_BP) %>%
+  filter(p.adjust < 0.05)
+
+## Keep top GO terms per group by adjusted p-value
+go_compare_BP_top <- go_compare_BP_df %>%
+  group_by(Cluster) %>%
+  slice_min(order_by = p.adjust, n = 15) %>%
+  ungroup()
+
+## Make a plotting value
+go_compare_BP_top <- go_compare_BP_top %>%
+  mutate(
+    minus_log10_padj = -log10(p.adjust),
+    Description = fct_reorder(Description, minus_log10_padj)
+  )
+
+## Heatmap-style comparison plot
+p_go_heatmap <- ggplot(
+  go_compare_BP_top,
+  aes(
+    x = Cluster,
+    y = Description,
+    fill = minus_log10_padj
+  )
+) +
+  geom_tile(color = "white", linewidth = 0.4) +
+  labs(
+    title = "GO BP comparison: SU5402 vs Control MHB.2",
+    x = NULL,
+    y = "GO biological process",
+    fill = expression(-log[10]("adjusted p-value"))
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    axis.text.x = element_text(size = 11, angle = 30, hjust = 1),
+    axis.text.y = element_text(size = 8)
+  )
+
+p_go_heatmap
+
+ggsave(
+  "MarkersandPlots/GO_BP_compare_SU5402_Control_MHB2_heatmap_adjusted_pvalue.pdf",
+  p_go_heatmap,
+  width = 8,
+  height = 9
+)
+```
+
+```{r}
+############################################################
+## Alternative GO comparison visualization:
+## Lollipop plot using adjusted p-value
+############################################################
+
+go_compare_BP_lollipop <- as.data.frame(ego_compare_BP) %>%
+  filter(p.adjust < 0.05) %>%
+  group_by(Cluster) %>%
+  slice_min(order_by = p.adjust, n = 15) %>%
+  ungroup() %>%
+  mutate(
+    minus_log10_padj = -log10(p.adjust),
+    Description = fct_reorder(Description, minus_log10_padj)
+  )
+
+p_go_lollipop <- ggplot(
+  go_compare_BP_lollipop,
+  aes(
+    x = minus_log10_padj,
+    y = Description
+  )
+) +
+  geom_segment(
+    aes(
+      x = 0,
+      xend = minus_log10_padj,
+      y = Description,
+      yend = Description
+    ),
+    linewidth = 0.7
+  ) +
+  geom_point(
+    aes(size = Count),
+    alpha = 0.85
+  ) +
+  facet_wrap(~Cluster, scales = "free_y") +
+  labs(
+    title = "GO BP comparison: SU5402 vs Control MHB.2",
+    x = expression(-log[10]("adjusted p-value")),
+    y = "GO biological process",
+    size = "Gene count"
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    strip.text = element_text(size = 11, face = "bold"),
+    axis.text.y = element_text(size = 8)
+  )
+
+p_go_lollipop
+
+ggsave(
+  "MarkersandPlots/GO_BP_compare_SU5402_Control_MHB2_lollipop_adjusted_pvalue.pdf",
+  p_go_lollipop,
+  width = 12,
+  height = 8
+)
+```
+
+```{r}
+############################################################
+## GO BP comparison bar plot
+## DEGs: adjusted p-value < 0.05
+## GO terms: raw enrichment p-value < 0.05
+############################################################
+
+############################################################
+## 1) Differential expression: SU5402 MHB.2 vs Control MHB.2
+############################################################
+
+DefaultAssay(MBHB.Control.SU5402) <- "SCT"
+
+MBHB.Control.SU5402$Sample_Cluster <- paste(
+  MBHB.Control.SU5402$orig.ident,
+  MBHB.Control.SU5402$predicted.Clusters
+)
+
+Idents(MBHB.Control.SU5402) <- "Sample_Cluster"
+
+deg_mhb2 <- FindMarkers(
+  MBHB.Control.SU5402,
+  ident.1 = "SU5402 MHB.2",
+  ident.2 = "Control MHB.2",
+  assay = "SCT",
+  slot = "data",
+  only.pos = FALSE,
+  min.pct = 0.10,
+  logfc.threshold = 0.25
+)
+
+deg_mhb2$gene <- rownames(deg_mhb2)
+
+############################################################
+## 2) Keep only adjusted p-value significant DEGs
+############################################################
+
+sig_deg <- deg_mhb2 %>%
+  filter(p_val_adj < 0.05)
+
+su5402_genes <- sig_deg %>%
+  filter(avg_log2FC > 0) %>%
+  pull(gene) %>%
+  unique()
+
+control_genes <- sig_deg %>%
+  filter(avg_log2FC < 0) %>%
+  pull(gene) %>%
+  unique()
+
+cat("SU5402-enriched adjusted significant genes:", length(su5402_genes), "\n")
+cat("Control-enriched adjusted significant genes:", length(control_genes), "\n")
+
+############################################################
+## 3) Convert zebrafish gene symbols to Entrez IDs
+############################################################
+
+universe_genes <- rownames(deg_mhb2)
+
+gene_map <- bitr(
+  unique(c(su5402_genes, control_genes, universe_genes)),
+  fromType = "SYMBOL",
+  toType = "ENTREZID",
+  OrgDb = org.Dr.eg.db
+)
+
+su5402_entrez <- gene_map %>%
+  filter(SYMBOL %in% su5402_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+control_entrez <- gene_map %>%
+  filter(SYMBOL %in% control_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+universe_entrez <- gene_map %>%
+  filter(SYMBOL %in% universe_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+############################################################
+## 4) Run compareCluster GO enrichment
+## Set pvalueCutoff = 1 so we can manually filter raw pvalue < 0.05
+############################################################
+
+gene_list_compare <- list(
+  SU5402_enriched_MHB2 = su5402_entrez,
+  Control_enriched_MHB2 = control_entrez
+)
+
+ego_compare_BP <- compareCluster(
+  geneCluster = gene_list_compare,
+  fun = "enrichGO",
+  universe = universe_entrez,
+  OrgDb = org.Dr.eg.db,
+  keyType = "ENTREZID",
+  ont = "BP",
+  pAdjustMethod = "BH",
+  pvalueCutoff = 1,
+  qvalueCutoff = 1,
+  readable = TRUE
+)
+
+############################################################
+## 5) Keep only GO terms with raw enrichment p-value < 0.05
+############################################################
+
+go_compare_BP_plot <- as.data.frame(ego_compare_BP) %>%
+  filter(pvalue < 0.05) %>%
+  group_by(Cluster) %>%
+  slice_min(order_by = pvalue, n = 15) %>%
+  ungroup() %>%
+  mutate(
+    minus_log10_pvalue = -log10(pvalue),
+    Description = fct_reorder(Description, minus_log10_pvalue)
+  )
+
+write.csv(
+  go_compare_BP_plot,
+  "MarkersandPlots/GO_BP_compare_adjDEGs_rawGO_pvalue_0.05.csv",
+  row.names = FALSE
+)
+
+############################################################
+## 6) Horizontal bar plot
+############################################################
+
+p_go_compare_bar <- ggplot(
+  go_compare_BP_plot,
+  aes(
+    x = Count,
+    y = Description,
+    fill = pvalue
+  )
+) +
+  geom_col(width = 0.75) +
+  facet_wrap(~Cluster, scales = "free_y") +
+  labs(
+    title = "GO BP comparison: SU5402 vs Control MHB.2",
+    subtitle = "Input genes: adjusted p-value significant DEGs; GO terms: raw p-value < 0.05",
+    x = "Gene count",
+    y = "GO biological process",
+    fill = "GO p-value"
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5),
+    strip.text = element_text(size = 11, face = "bold"),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 10)
+  )
+
+p_go_compare_bar
+
+ggsave(
+  "MarkersandPlots/GO_BP_compare_adjDEGs_rawGO_pvalue_0.05_barplot.pdf",
+  p_go_compare_bar,
+  width = 12,
+  height = 8
+)
+```
+
+```{r}
+############################################################
+## GO BP comparison bar plot
+## DEGs: adjusted p-value < 0.05
+## GO terms: raw enrichment p-value < 0.05
+############################################################
+
+############################################################
+## 1) Differential expression: SU5402 MHB.2 vs Control MHB.2
+############################################################
+
+DefaultAssay(MBHB.Control.SU5402) <- "SCT"
+
+MBHB.Control.SU5402$Sample_Cluster <- paste(
+  MBHB.Control.SU5402$orig.ident,
+  MBHB.Control.SU5402$predicted.Clusters
+)
+
+Idents(MBHB.Control.SU5402) <- "Sample_Cluster"
+
+deg_mhb2 <- FindMarkers(
+  MBHB.Control.SU5402,
+  ident.1 = "SU5402 MHB.2",
+  ident.2 = "Control MHB.2",
+  assay = "SCT",
+  slot = "data",
+  only.pos = FALSE,
+  min.pct = 0.10,
+  logfc.threshold = 0.25
+)
+
+deg_mhb2$gene <- rownames(deg_mhb2)
+
+############################################################
+## 2) Keep only adjusted p-value significant DEGs
+############################################################
+
+sig_deg <- deg_mhb2 %>%
+  filter(p_val_adj < 0.05)
+
+su5402_genes <- sig_deg %>%
+  filter(avg_log2FC > 0) %>%
+  pull(gene) %>%
+  unique()
+
+control_genes <- sig_deg %>%
+  filter(avg_log2FC < 0) %>%
+  pull(gene) %>%
+  unique()
+
+cat("SU5402-enriched adjusted significant genes:", length(su5402_genes), "\n")
+cat("Control-enriched adjusted significant genes:", length(control_genes), "\n")
+
+############################################################
+## 3) Convert zebrafish gene symbols to Entrez IDs
+############################################################
+
+universe_genes <- rownames(deg_mhb2)
+
+gene_map <- bitr(
+  unique(c(su5402_genes, control_genes, universe_genes)),
+  fromType = "SYMBOL",
+  toType = "ENTREZID",
+  OrgDb = org.Dr.eg.db
+)
+
+su5402_entrez <- gene_map %>%
+  filter(SYMBOL %in% su5402_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+control_entrez <- gene_map %>%
+  filter(SYMBOL %in% control_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+universe_entrez <- gene_map %>%
+  filter(SYMBOL %in% universe_genes) %>%
+  pull(ENTREZID) %>%
+  unique()
+
+############################################################
+## 4) Run compareCluster GO enrichment
+## Set pvalueCutoff = 1 so we can manually filter raw pvalue < 0.05
+############################################################
+
+gene_list_compare <- list(
+  SU5402_enriched_MHB2 = su5402_entrez,
+  Control_enriched_MHB2 = control_entrez
+)
+
+ego_compare_BP <- compareCluster(
+  geneCluster = gene_list_compare,
+  fun = "enrichGO",
+  universe = universe_entrez,
+  OrgDb = org.Dr.eg.db,
+  keyType = "ENTREZID",
+  ont = "BP",
+  pAdjustMethod = "BH",
+  pvalueCutoff = 1,
+  qvalueCutoff = 1,
+  readable = TRUE
+)
+
+############################################################
+## 5) Keep only GO terms with adjusted enrichment p-value < 0.05
+## and order bars by size within each Cluster
+############################################################
+
+go_compare_BP_plot <- as.data.frame(ego_compare_BP) %>%
+  filter(p.adjust < 0.05) %>%
+  group_by(Cluster) %>%
+  slice_min(order_by = p.adjust, n = 15, with_ties = FALSE) %>%
+  ungroup() %>%
+  arrange(Cluster, Count) %>%   # largest bars appear at top in horizontal plot
+  mutate(
+    minus_log10_padj = -log10(p.adjust),
+    Description_ordered = factor(
+      paste(Description, Cluster, sep = "___"),
+      levels = unique(paste(Description, Cluster, sep = "___"))
+    )
+  )
+
+write.csv(
+  go_compare_BP_plot,
+  "MarkersandPlots/GO_BP_compare_adjDEGs_adjGO_pvalue_0.05.csv",
+  row.names = FALSE
+)
+
+############################################################
+## 6) Horizontal bar plot ordered by gene count
+############################################################
+
+p_go_compare_bar <- ggplot(
+  go_compare_BP_plot,
+  aes(
+    x = Count,
+    y = Description_ordered,
+    fill = p.adjust
+  )
+) +
+  geom_col(width = 0.75) +
+  facet_wrap(~Cluster, scales = "free_y") +
+  scale_y_discrete(
+    labels = function(x) gsub("___.*$", "", x)
+  ) +
+  scale_fill_gradient(
+    low = "red",
+    high = "blue",
+    name = "GO adjusted p-value"
+  ) +
+  labs(
+    title = "GO BP comparison: SU5402 vs Control MHB.2",
+    subtitle = "Input genes: adjusted p-value significant DEGs; GO terms: adjusted p-value < 0.05",
+    x = "Gene count",
+    y = "GO biological process"
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5),
+    strip.text = element_text(size = 11, face = "bold"),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 10)
+  )
+
+p_go_compare_bar
+
+ggsave(
+  "MarkersandPlots/GO_BP_compare_adjDEGs_adjGO_pvalue_0.05_barplot_ordered_by_count3.pdf",
+  p_go_compare_bar,
+  width = 12,
+  height = 8
+)
+
+
+```
+
+
+```{r}
+############################################################
+## Compact diverging GO BP bar plot
+## Top 6 GO terms per group
+## Tighter wrapped GO term labels
+############################################################
+
+
+
+top_go_terms <- go_compare_BP_df %>%
+  group_by(Cluster) %>%
+  slice_min(order_by = p.adjust, n = 6, with_ties = FALSE) %>%
+  ungroup()
+
+go_terms_keep <- unique(top_go_terms$Description)
+
+go_compare_diverging <- go_compare_BP_df %>%
+  filter(Description %in% go_terms_keep) %>%
+  select(Cluster, Description, Count, p.adjust) %>%
+  tidyr::complete(
+    Cluster,
+    Description = go_terms_keep,
+    fill = list(Count = 0, p.adjust = NA)
+  ) %>%
+  mutate(
+    Cluster_label = case_when(
+      Cluster == "SU5402_enriched_MHB2" ~ "SU5402 MHB.2",
+      Cluster == "Control_enriched_MHB2" ~ "Control MHB.2",
+      TRUE ~ Cluster
+    ),
+    Count_direction = case_when(
+      Cluster == "SU5402_enriched_MHB2" ~ Count,
+      Cluster == "Control_enriched_MHB2" ~ -Count,
+      TRUE ~ Count
+    ),
+    Description_wrapped = str_wrap(Description, width = 17)
+  )
+
+go_order <- go_compare_diverging %>%
+  group_by(Description_wrapped) %>%
+  summarise(max_abs_count = max(abs(Count_direction), na.rm = TRUE)) %>%
+  arrange(max_abs_count) %>%
+  pull(Description_wrapped)
+
+go_compare_diverging$Description_wrapped <- factor(
+  go_compare_diverging$Description_wrapped,
+  levels = go_order
+)
+
+p_go_compare_diverging_top6 <- ggplot(
+  go_compare_diverging,
+  aes(
+    x = Count_direction,
+    y = Description_wrapped,
+    fill = Cluster_label
+  )
+) +
+  geom_col(width = 0.55) +
+  geom_vline(xintercept = 0, linewidth = 0.2) +
+  scale_x_continuous(labels = abs) +
+  scale_fill_manual(
+    values = c(
+      "SU5402 MHB.2" = "red",
+      "Control MHB.2" = "blue"
+    ),
+    name = NULL
+  ) +
+  labs(
+    title = "GO BP: SU5402 vs Control MHB.2",
+    x = "Gene count",
+    y = NULL
+  ) +
+  theme_classic(base_size = 6.5) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 7),
+    axis.text.y = element_text(size = 4.5, lineheight = 0.85),
+    axis.text.x = element_text(size = 5.5),
+    axis.title.x = element_text(size = 6),
+    legend.position = "top",
+    legend.text = element_text(size = 5.5),
+    legend.key.size = unit(0.2, "cm"),
+    legend.margin = margin(0, 0, 0, 0),
+    plot.margin = margin(1, 1, 1, 1)
+  )
+
+p_go_compare_diverging_top6
+
+ggsave(
+  "MarkersandPlots/GO_BP_compare_adjDEGs_adjGO_diverging_barplot_top6_each_tight.pdf",
+  p_go_compare_diverging_top6,
+  width = 3,
+  height = 4,
+  units = "in"
+)
+
+```
+
+```{r}
+ggsave(
+  "MarkersandPlots/GO_BP_compare_adjDEGs_adjGO_diverging_barplot_top6_each_tight.jpeg",
+  p_go_compare_diverging_top6,
+  width = 3,
+  height = 3,
+  units = "in", 
+  dpi = 600
+)
+```
+
+
+```{r}
+sessionInfo()
+```
+

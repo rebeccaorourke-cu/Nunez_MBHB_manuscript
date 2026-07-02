@@ -1,0 +1,1023 @@
+---
+title: "Figures 3 & 4: 13hpf"
+subtitle: "The midbrain–hindbrain boundary region is defined by cellular heterogeneity"
+author: "Sylvia A. Nunez, Yong-Il Kim, Rebecca O’Rourke, Charles G. Sagerström"
+date: "June 2026"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    toc_float: true
+  html_notebook:
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+# 0. Load R libraries 
+```{r}
+suppressPackageStartupMessages({
+  library(Seurat)
+  library(ggplot2)
+  library(SeuratExtend)
+  library(dplyr)
+  library(ggsci)
+  library(cowplot)
+  library(dittoSeq)
+  library(org.Dr.eg.db)
+  library(BSgenome.Drerio.UCSC.danRer11)
+  library(Signac)
+  library(limma)
+  library(JASPAR2020)
+  library(TFBSTools)
+  library(motifmatchr)
+  library(kableExtra) 
+  library(patchwork) 
+  library(EnhancedVolcano)
+})
+```
+
+```{r}
+options(future.globals.maxSize = 4000 * 1024^2)
+```
+
+# 1. UMAP of 13hpf zebrafish
+
+## Load RDS file
+```{r}
+HB13hpf_neural <- readRDS("RDSfiles/HB13hpf_neural.RDS")
+```
+
+## 13hpf UMAP of original neural clusters (res. 8)
+```{r}
+my_colors1 <- c("FB.1" = "#5CEA3A", 
+                "FB.2" = "#5CEA3A",
+                "FB.3" = "#5CEA3A",
+                "FB.4" = "#5CEA3A",
+               "MB.1" = "#FCB028", 
+               "MB.2" = "#D78B03",
+               "MB.3" = "#D77000",
+               "MHB.2" = "#FF2592", 
+               "MHB.3" = "#FF2500",
+               "MHB.4" = "#FF9999",
+               "MHB.1" = "#00D6D1", 
+               "MHB.5" = "#00FFFF",
+               "r1" = "#00008B", 
+               "r1 & r2" = "#000000",
+               "r2" = "#1FA543", 
+               "r3" = "#3E663C", 
+               "r4" = "#7789BB", 
+               "r5" = "#9B75C1", 
+               "r6" = "#62A5DC", 
+               "CaudHB.1" = "#C8B362", 
+               "CaudHB.2" = "#C8B362",
+               "CaudHB.3" = "#C8B362",
+               "SC.1" = "#A2AB75",
+               "SC.2" = "#A2AB75",
+               "SC.3" = "#A2AB75",
+               "Neuron" = "#AD353E",
+               "Ciliated" = "#BD8054")
+
+UMAP_13hpf_original <- DimPlot2(HB13hpf_neural, 
+                      cols = my_colors1, 
+                      reduction = "wnn.umap", 
+                      group.by = "Clusters", 
+                      label = T, 
+                      label.size = 3.7, 
+                      box = T,
+                      repel = T, 
+                      theme = list(NoLegend(), labs(title = "UMAP of 13hpf zebrafish")
+                      ))
+UMAP_13hpf_original
+ggsave(filename = "MarkersandPlots/UMAP_13hpf_original.pdf", plot = UMAP_13hpf_original, width = 20, height = 15, units = "cm")
+ggsave(filename = "MarkersandPlots/UMAP_13hpf_original.jpeg", plot = UMAP_13hpf_original, width = 20, height = 15, units = "cm")
+```
+
+## Rename cluster identities and update UMAP
+```{r}
+HB13hpf_neural$cluster <- as.character(HB13hpf_neural$Clusters)
+HB13hpf_neural$cluster[HB13hpf_neural$cluster %in% c("FB.1","FB.2","FB.3","FB.4")] <- "FB"
+HB13hpf_neural$cluster[HB13hpf_neural$cluster %in% c("MB.1","MB.2","MB.3")] <- "MB"
+HB13hpf_neural$cluster[HB13hpf_neural$cluster %in% c("MHB.2","MHB.3","MHB.4")] <- "IsMB"
+HB13hpf_neural$cluster[HB13hpf_neural$cluster %in% c("MHB.1","MHB.5")] <- "IsHB"
+HB13hpf_neural$cluster[HB13hpf_neural$cluster %in% c("r1","r1 & r2")] <- "r1"
+HB13hpf_neural$cluster[HB13hpf_neural$cluster %in% c("CaudHB.1","CaudHB.2","CaudHB.3")] <- "CaudHB"
+HB13hpf_neural$cluster[HB13hpf_neural$cluster %in% c("SC.1","SC.2","SC.3")] <- "SC"
+HB13hpf_neural$cluster <- as.factor((HB13hpf_neural$cluster))
+
+my_colors2 <- c("FB" = "#5CEA3A", 
+               "MB" = "#FCB028", 
+               "IsMB" = "#FF2592", 
+               "IsHB" = "#00D6D1", 
+               "r1" = "#00008B", 
+               "r2" = "#1FA543", 
+               "r3" = "#3E663C", 
+               "r4" = "#7789BB", 
+               "r5" = "#9B75C1", 
+               "r6" = "#62A5DC", 
+               "CaudHB" = "#C8B362", 
+               "SC" = "#A2AB75",
+               "Neuron" = "#AD353E",
+               "Ciliated" = "#BD8054")
+
+UMAP_13hpf_updated <- DimPlot2(HB13hpf_neural, 
+                      cols = my_colors2, 
+                      reduction = "wnn.umap", 
+                      group.by = "cluster", 
+                      label = T, 
+                      label.size = 3.7,
+                      box = T,
+                      repel = T, 
+                      theme = list(NoLegend(), labs(title = "UMAP of 13hpf zebrafish")
+                      ))
+UMAP_13hpf_updated
+ggsave(filename = "MarkersandPlots/UMAP_13hpf_updated.pdf", plot = UMAP_13hpf_updated, width = 20, height = 15, units = "cm")
+ggsave(filename = "MarkersandPlots/UMAP_13hpf_updated.jpeg", plot = UMAP_13hpf_updated, width = 20, height = 15, units = "cm")
+```
+
+## Save RDS file
+```{r}
+HB13hpf_neural <- UpdateSeuratObject(HB13hpf_neural)
+saveRDS(HB13hpf_neural, file = "RDSfiles/HB13hpf_neural.RDS")
+```
+
+
+## Find all markers for all clusters
+```{r, results=F}
+Idents(HB13hpf_neural) <- "cluster"
+levels(HB13hpf_neural) <- rev(c("Ciliated","Neuron","SC","CaudHB","r6","r5","r4","r3","r2","r1","IsHB","IsMB","MB","FB"))
+All.markers <- FindAllMarkers(HB13hpf_neural, only.pos = T)
+```
+
+
+## Find DE genes in MB, IsMB, IsHB, and r1 compared to all neural clusters
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+MB.s.markers <- FindMarkers(HB13hpf_neural, 
+                            ident.1 = "MB", 
+                            ident.2 = c("IsMB","IsHB","r1","FB","CaudHB","SC","r2","r3","r4","r5","r6","Ciliated","Neuron"))
+```
+
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+IsMB.s.markers <- FindMarkers(HB13hpf_neural, 
+                              ident.1 = "IsMB", 
+                              ident.2 = c("MB","IsHB","r1","FB","CaudHB","SC","r2","r3","r4","r5","r6","Ciliated","Neuron"))
+```
+
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+IsHB.s.markers <- FindMarkers(HB13hpf_neural, 
+                              ident.1 = "IsHB", 
+                              ident.2 = c("MB","IsMB","r1","FB","CaudHB","SC","r2","r3","r4","r5","r6","Ciliated","Neuron"))
+```
+
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+r1.s.markers <- FindMarkers(HB13hpf_neural, 
+                            ident.1 = "r1", 
+                            ident.2 = c("MB","IsMB","IsHB","FB","CaudHB","SC","r2","r3","r4","r5","r6","Ciliated","Neuron"))
+```
+
+```{r}
+IsMB.IsHB.r1.MB.s_vs_rest <- unique(c(rownames(IsMB.s.markers),
+                                      rownames(IsHB.s.markers),
+                                      rownames(r1.s.markers),
+                                      rownames(MB.s.markers)))
+```
+
+# 2. Dot Plots
+```{r}
+top10.pvaladj <- All.markers %>% group_by(cluster) %>% top_n(n=-10, wt = p_val_adj) %>% top_n(n=10, wt = avg_log2FC)
+
+top10.pvaladj
+```
+
+```{r, fig.height=5, fig.width=10}
+levels(HB13hpf_neural) <- c("Ciliated","Neuron","SC","CaudHB","r6","r5","r4","r3","r2","r1","IsHB","IsMB","MB","FB")
+
+DotPlot_13hpf <- DotPlot(HB13hpf_neural, 
+                   idents = c("MB","IsMB","IsHB","r1"), 
+                   cols = c("blue", "red"), 
+                   features = unique(top10.pvaladj$gene[top10.pvaladj$cluster %in% c("MB", "IsMB", "IsHB", "r1")])) + RotatedAxis() + ggtitle("13hpf Dot Plot of Top 10 DE Genes by Cluster") + scale_x_discrete(guide = guide_axis(check.overlap = F)) + theme(plot.title = element_text(hjust = 0.5)
+  )
+
+DotPlot_13hpf
+ggsave(filename = "MarkersandPlots/DotPlot_13hpf.pdf", plot = DotPlot_13hpf, width = 30, height = 15, units = "cm")
+ggsave(filename = "MarkersandPlots/DotPlot_13hpf.jpeg", plot = DotPlot_13hpf, width = 30, height = 15, units = "cm")
+```
+
+# 3. Heatmap: IsMB vs. MB/IsHB/r1
+## Total # of DE genes = _9,145 genes_
+
+```{r}
+DefaultAssay(HB13hpf_neural) <- "SCT"
+Idents(HB13hpf_neural) <- "cluster"
+IsMB.s.markers.MB.IsHB.r1 <- FindMarkers(HB13hpf_neural, ident.1 = "IsMB", ident.2 = c("MB","IsHB","r1"), only.pos = T, verbose = F)
+IsMB.s.markers.MB.IsHB.r1$gene <- rownames(IsMB.s.markers.MB.IsHB.r1) 
+sprintf("Total number of DE genes = %d",nrow(IsMB.s.markers.MB.IsHB.r1))
+```
+
+```{r}
+sprintf("Number of DE genes with p_val_adj < 0.1 = %d",nrow(IsMB.s.markers.MB.IsHB.r1[IsMB.s.markers.MB.IsHB.r1$p_val_adj < 0.1,]))
+```
+
+```{r}
+IsMB.s.markers.MB.IsHB.r1[IsMB.s.markers.MB.IsHB.r1$p_val_adj < 0.1,]
+```
+
+## Total # of DE genes with p-value adjusted < 0.1 = _50 genes_
+
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+levels(HB13hpf_neural) <- c("Ciliated","Neuron","SC","CaudHB","r6","r5","r4","r3","r2","MB","IsMB","IsHB","r1","FB")
+HB13hpf_neural$cluster <- Idents(HB13hpf_neural)
+cells.rhb = WhichCells(HB13hpf_neural, idents = c("MB","IsMB","IsHB","r1"))
+
+sig_genes_IsMB_MB_IsHB_r1 <- unique(IsMB.s.markers.MB.IsHB.r1$gene[IsMB.s.markers.MB.IsHB.r1$p_val_adj < 0.1])
+
+Heatmap_IsMB_vs_MB_IsHB_r1 <- dittoHeatmap(HB13hpf_neural,
+                             drop_levels = T,
+                             genes = sig_genes_IsMB_MB_IsHB_r1, 
+                             cells = cells.rhb, 
+                             assay = "SCT", 
+                             annot.by = c("cluster"),
+                             order.by = c("cluster"), 
+                             annot.colors = c("#FCB028", "#FF2592", "#00D6D1","#00008B"),
+                             heatmap.colors.max.scaled = colorRampPalette(c("white", "lightgrey",  "blue", "purple", "red"))(100),
+                             scaled.to.max = T, 
+                             show_rownames = T, 
+                             cluster_rows = T)
+ggsave(filename = "MarkersandPlots/13hpf_Heatmap_IsMB_vs_MB_IsHB_r1.pdf", plot = Heatmap_IsMB_vs_MB_IsHB_r1)
+ggsave(filename = "MarkersandPlots/13hpf_Heatmap_IsMB_vs_MB_IsHB_r1.jpeg", plot = Heatmap_IsMB_vs_MB_IsHB_r1)
+```
+
+```{r}
+as.data.frame(sort(cutree(Heatmap_IsMB_vs_MB_IsHB_r1$tree_row, h=10)))
+```
+
+# 4. Heatmap: IsHB vs. MB/IsMB/r1
+## Total # of DE genes = _9,384 genes_
+
+```{r}
+DefaultAssay(HB13hpf_neural) <- "SCT"
+Idents(HB13hpf_neural) <- "cluster"
+IsHB.s.markers.MB.IsMB.r1 <- FindMarkers(HB13hpf_neural, ident.1 = "IsHB", ident.2 = c("MB","IsMB","r1"), only.pos = T, verbose = F)
+IsHB.s.markers.MB.IsMB.r1$gene <- rownames(IsHB.s.markers.MB.IsMB.r1) 
+sprintf("Total number of DE genes = %d",nrow(IsHB.s.markers.MB.IsMB.r1))
+```
+
+```{r}
+sprintf("Number of DE genes with p_val_adj < 0.1 = %d",nrow(IsHB.s.markers.MB.IsMB.r1[IsHB.s.markers.MB.IsMB.r1$p_val_adj < 0.1,]))
+```
+
+```{r}
+IsHB.s.markers.MB.IsMB.r1[IsHB.s.markers.MB.IsMB.r1$p_val_adj < 0.1,]
+```
+
+
+## Total # of DE genes with p-value adjusted < 0.1 = _26 genes_
+
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+levels(HB13hpf_neural) <- c("Ciliated","Neuron","SC","CaudHB","r6","r5","r4","r3","r2","MB","IsMB","IsHB","r1","FB")
+HB13hpf_neural$cluster <- Idents(HB13hpf_neural)
+cells.rhb = WhichCells(HB13hpf_neural, idents = c("MB","IsMB","IsHB","r1"))
+
+sig_genes_IsHB_MB_IsMB_r1 <- unique(IsHB.s.markers.MB.IsMB.r1$gene[IsHB.s.markers.MB.IsMB.r1$p_val_adj < 0.1])
+
+Heatmap_IsHB_vs_MB_IsMB_r1 <- dittoHeatmap(HB13hpf_neural,
+                             drop_levels = T,
+                             genes = sig_genes_IsHB_MB_IsMB_r1, 
+                             cells = cells.rhb, 
+                             assay = "SCT", 
+                             annot.by = c("cluster"),
+                             order.by = c("cluster"), 
+                             annot.colors = c("#FCB028", "#FF2592", "#00D6D1","#00008B"),
+                             heatmap.colors.max.scaled = colorRampPalette(c("white", "lightgrey",  "blue", "purple", "red"))(100),
+                             scaled.to.max = T, 
+                             show_rownames = T, 
+                             cluster_rows = T)
+ggsave(filename = "MarkersandPlots/13hpf_Heatmap_IsHB_vs_MB_IsMB_r1.pdf", plot = Heatmap_IsHB_vs_MB_IsMB_r1)
+ggsave(filename = "MarkersandPlots/13hpf_Heatmap_IsHB_vs_MB_IsMB_r1.jpeg", plot = Heatmap_IsHB_vs_MB_IsMB_r1)
+```
+
+```{r}
+as.data.frame(sort(cutree(Heatmap_IsHB_vs_MB_IsMB_r1$tree_row, h=10)))
+```
+
+# 5. IsMB Motifs
+## Get differential activity by cluster
+```{r}
+GetDiffAct <- function(object,cluster, assay){
+  DefaultAssay(object) <- 'chromvar'
+  DA <- FindMarkers(
+    object = object,
+    ident.1 = cluster,
+    only.pos = TRUE,
+    test.use = 'LR',
+    latent.vars = 'nCount_peaks'
+  )
+  DA$motif <- rownames(DA)
+  DA$motif.name <- "NA"
+  for(motif in rownames(DA)){
+    #print(motif)
+    motif.name <- object@assays[[assay]]@motifs@motif.names[[motif]]
+    #print(motif.name)
+    DA[DA$motif == motif,]$motif.name <- motif.name
+  }
+  
+  return(DA)
+}
+
+GetChromVarPlots <- function(object, DA){
+  DefaultAssay(object) <- "chromvar"
+  mylist <- list()
+  for(motif in rownames(DA)){
+    p <- FeaturePlot(
+      object = object,
+      reduction = "wnn.umap",
+      features = motif,
+      min.cutoff = 'q10',
+      max.cutoff = 'q90',
+      cols = c("lightgrey", "blue", "red"),
+      pt.size = 0.1)  + 
+      ggtitle(paste(motif,DA[DA$motif == motif,]$motif.name, sep = " ")) + 
+      theme(plot.title = element_text(size = 10))
+    mylist[[motif]] <- p
+  }
+  
+  return(mylist)
+}
+```
+
+## IsMB Cluster Motifs
+```{r}
+DefaultAssay(HB13hpf_neural) <- "chromvar"
+IsMB.DA <- GetDiffAct(HB13hpf_neural, "IsMB", "peaks")
+```
+
+```{r}
+IsMB.Sig.DA <- IsMB.DA[IsMB.DA$p_val_adj < 0.1,]
+write.table(IsMB.Sig.DA, file = "MarkersandPlots/13hpf_IsMB_allSig_ChromVar_motifs.txt", 
+            sep = "\t", quote = F, col.names = NA)
+```
+
+
+```{r}
+IsMB_top_motifs <- MotifPlot(
+  object = HB13hpf_neural,
+  motifs = head(rownames(IsMB.Sig.DA), 12),
+  assay = 'peaks') + ggtitle("Top 12 Motifs for 13hpf IsMB Cluster")
+
+ggsave(filename = "MarkersandPlots/13hpf_IsMB_top_motifs.pdf", plot = IsMB_top_motifs, width = 10, height = 5, units = "in")
+ggsave(filename = "MarkersandPlots/13hpf_IsMB_top_motifs.jpeg", plot = IsMB_top_motifs, width = 10, height = 5, units = "in")
+```
+
+```{r, fig.width=10, fig.height=5}
+print(IsMB_top_motifs)
+```
+
+
+```{r}
+IsMB_allsig_motifs <- MotifPlot(
+  object = HB13hpf_neural,
+  motifs = rownames(IsMB.Sig.DA),
+  assay = 'peaks') + ggtitle("All Significant Motifs for 13hpf IsMB")
+
+ggsave(filename = "MarkersandPlots/13hpf_IsMB_allsig_motifs.pdf", plot = IsMB_allsig_motifs, width = 15, height = 10, units = "in")
+ggsave(filename = "MarkersandPlots/13hpf_IsMB_allsig_motifs.jpeg", plot = IsMB_allsig_motifs, width = 15, height = 10, units = "in")
+```
+
+```{r, fig.width=15, fig.height=10}
+print(IsMB_allsig_motifs)
+```
+
+```{r}
+IsMB.selected.motifs <- c(
+  "MA0915.1", #dve
+  "MA0781.1", #PAX9
+  "MA0712.2", #OTX2
+  "MA1461.1", #sv
+  "MA0779.1", #PAX1
+  "MA0682.2" #PITX1
+)
+
+IsMB_selected_motifs <- MotifPlot(
+  object = HB13hpf_neural,
+  motifs = IsMB.selected.motifs,
+  assay = 'peaks') + ggtitle("Selected Significant Motifs for 13hpf IsMB")
+
+ggsave(filename = "MarkersandPlots/13hpf_IsMB_selected_motifs.pdf", plot = IsMB_selected_motifs, width = 7, height = 5, units = "in")
+ggsave(filename = "MarkersandPlots/13hpf_IsMB_selected_motifs.jpeg", plot = IsMB_selected_motifs, width = 7, height = 5, units = "in")
+```
+
+```{r, fig.width=7, fig.height=5}
+print(IsMB_selected_motifs)
+```
+
+
+# 6. IsMB ChromVar plots
+
+```{r}
+IsMB.cv.list_0 <- GetChromVarPlots(HB13hpf_neural, IsMB.Sig.DA[IsMB.selected.motifs, ])
+print(IsMB.cv.list_0)
+```
+
+
+```{r}
+IsMB.cv.list_1 <- GetChromVarPlots(HB13hpf_neural, IsMB.Sig.DA[1:6,])
+print(IsMB.cv.list_1)
+```
+
+```{r}
+IsMB.cv.list_2 <- GetChromVarPlots(HB13hpf_neural, IsMB.Sig.DA[7:12,])
+print(IsMB.cv.list_2)
+```
+
+```{r}
+IsMB.cv.list_3 <- GetChromVarPlots(HB13hpf_neural, IsMB.Sig.DA[13:18,])
+print(IsMB.cv.list_3)
+```
+
+
+```{r}
+p_IsMB_0 <- wrap_plots(IsMB.cv.list_0) + plot_annotation(title = "Selected ChromVar plots for 13hpf IsMB Motifs")
+p_IsMB_0
+ggsave("MarkersandPlots/13hpf_IsMB_chromvar_0.pdf", plot = p_IsMB_0, width = 10, height = 6, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_IsMB_chromvar_0.jpeg", plot = p_IsMB_0, width = 10, height = 6, units = "in", dpi = 300)
+```
+
+
+```{r}
+p_IsMB_1 <- wrap_plots(IsMB.cv.list_1) + plot_annotation(title = "ChromVar plots for 13hpf IsMB Motifs #1-6")
+p_IsMB_1
+ggsave("MarkersandPlots/13hpf_IsMB_chromvar_1.pdf", plot = p_IsMB_1, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_IsMB_chromvar_1.jpeg", plot = p_IsMB_1, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+
+```{r}
+p_IsMB_2 <- wrap_plots(IsMB.cv.list_2) + plot_annotation(title = "ChromVar plots for 13hpf IsMB Motifs #7-12")
+p_IsMB_2
+ggsave("MarkersandPlots/13hpf_IsMB_chromvar_2.pdf", plot = p_IsMB_2, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_IsMB_chromvar_2.jpeg", plot = p_IsMB_2, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+
+```{r}
+p_IsMB_3 <- wrap_plots(IsMB.cv.list_3) + plot_annotation(title = "ChromVar plots for 13hpf IsMB Motifs #13-18")
+p_IsMB_3
+ggsave("MarkersandPlots/13hpf_IsMB_chromvar_3.pdf", plot = p_IsMB_3, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_IsMB_chromvar_3.jpeg", plot = p_IsMB_3, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+# 7. IsHB Motifs
+
+```{r}
+DefaultAssay(HB13hpf_neural) <- "chromvar"
+IsHB.DA <- GetDiffAct(HB13hpf_neural, "IsHB", "peaks")
+```
+
+```{r}
+IsHB.Sig.DA <- IsHB.DA[IsHB.DA$p_val_adj < 0.1,]
+write.table(IsHB.Sig.DA, file = "MarkersandPlots/13hpf_IsHB_allSig_ChromVar_motifs.txt", 
+            sep = "\t", quote = F, col.names = NA)
+```
+
+
+```{r}
+IsHB_top_motifs <- MotifPlot(
+  object = HB13hpf_neural,
+  motifs = head(rownames(IsHB.Sig.DA), 12),
+  assay = 'peaks') + ggtitle("Top 12 Motifs for 13hpf IsHB Cluster")
+
+ggsave(filename = "MarkersandPlots/13hpf_IsHB_top_motifs.pdf", plot = IsHB_top_motifs, width = 10, height = 5, units = "in")
+ggsave(filename = "MarkersandPlots/13hpf_IsHB_top_motifs.jpeg", plot = IsHB_top_motifs, width = 10, height = 5, units = "in")
+```
+
+```{r, fig.width=10, fig.height=5}
+print(IsHB_top_motifs)
+```
+
+
+```{r}
+IsHB_allsig_motifs <- MotifPlot(
+  object = HB13hpf_neural,
+  motifs = rownames(IsHB.Sig.DA),
+  assay = 'peaks') + ggtitle("All Significant Motifs for 13hpf IsHB")
+
+ggsave(filename = "MarkersandPlots/13hpf_IsHB_allsig_motifs.pdf", plot = IsHB_allsig_motifs, width = 15, height = 10, units = "in")
+ggsave(filename = "MarkersandPlots/13hpf_IsHB_allsig_motifs.jpeg", plot = IsHB_allsig_motifs, width = 15, height = 10, units = "in")
+```
+
+```{r, fig.width=15, fig.height=10}
+print(IsHB_allsig_motifs)
+```
+
+
+```{r}
+IsHB.selected.motifs <- c(
+  "MA0781.1", #PAX9
+  "MA0779.1", #PAX1
+  "MA1461.1", #sv
+  "MA0014.3", #PAX5
+  "MA0069.1", #PAX6
+  "MA0139.1" #CTCF
+)
+
+IsHB_selected_motifs <- MotifPlot(
+  object = HB13hpf_neural,
+  motifs = IsHB.selected.motifs,
+  assay = 'peaks') + ggtitle("Selected Significant Motifs for 13hpf IsHB")
+
+ggsave(filename = "MarkersandPlots/13hpf_IsHB_selected_motifs.pdf", plot = IsHB_selected_motifs, width = 7, height = 5, units = "in")
+ggsave(filename = "MarkersandPlots/13hpf_IsHB_selected_motifs.jpeg", plot = IsHB_selected_motifs, width = 7, height = 5, units = "in")
+```
+
+```{r, fig.width=7, fig.height=5}
+print(IsHB_selected_motifs)
+```
+
+
+# 8. IsHB ChromVar plots
+
+```{r}
+IsHB.cv.list_0 <- GetChromVarPlots(HB13hpf_neural, IsHB.Sig.DA[IsHB.selected.motifs, ])
+print(IsHB.cv.list_0)
+```
+
+
+```{r}
+IsHB.cv.list_1 <- GetChromVarPlots(HB13hpf_neural, IsHB.Sig.DA[1:6,])
+print(IsHB.cv.list_1)
+```
+
+```{r}
+IsHB.cv.list_2 <- GetChromVarPlots(HB13hpf_neural, IsHB.Sig.DA[7:12,])
+print(IsHB.cv.list_2)
+```
+
+```{r}
+IsHB.cv.list_3 <- GetChromVarPlots(HB13hpf_neural, IsHB.Sig.DA[13:18,])
+print(IsHB.cv.list_3)
+```
+
+
+```{r}
+p_IsHB_0 <- wrap_plots(IsHB.cv.list_0) + plot_annotation(title = "Selected ChromVar plots for 13hpf IsHB Motifs")
+p_IsHB_0
+ggsave("MarkersandPlots/13hpf_IsHB_chromvar_0.pdf", plot = p_IsHB_0, width = 10, height = 6, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_IsHB_chromvar_0.jpeg", plot = p_IsHB_0, width = 10, height = 6, units = "in", dpi = 300)
+```
+
+
+```{r}
+p_IsHB_1 <- wrap_plots(IsHB.cv.list_1) + plot_annotation(title = "ChromVar plots for 13hpf IsHB Motifs #1-6")
+p_IsHB_1
+ggsave("MarkersandPlots/13hpf_IsHB_chromvar_1.pdf", plot = p_IsHB_1, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_IsHB_chromvar_1.jpeg", plot = p_IsHB_1, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+
+```{r}
+p_IsHB_2 <- wrap_plots(IsHB.cv.list_2) + plot_annotation(title = "ChromVar plots for 13hpf IsHB Motifs #7-12")
+p_IsHB_2
+ggsave("MarkersandPlots/13hpf_IsHB_chromvar_2.pdf", plot = p_IsHB_2, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_IsHB_chromvar_2.jpeg", plot = p_IsHB_2, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+
+```{r}
+p_IsHB_3 <- wrap_plots(IsHB.cv.list_3) + plot_annotation(title = "ChromVar plots for 13hpf IsHB Motifs #13-18")
+p_IsHB_3
+ggsave("MarkersandPlots/13hpf_IsHB_chromvar_3.pdf", plot = p_IsHB_3, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_IsHB_chromvar_3.jpeg", plot = p_IsHB_3, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+# 9. Gene Expression Feature Plots
+
+## en2b
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+DefaultAssay(HB13hpf_neural) <- "SCT"
+
+en2b <- FeaturePlot(
+  HB13hpf_neural,
+  features = "en2b",
+  reduction = "wnn.umap",
+  cols = c("lightgrey", "blue", "red"),
+  pt.size = 0.5
+) +
+  ggtitle("en2b") +
+  theme_classic() + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+en2b
+
+ggsave("MarkersandPlots/13hpf_en2b.pdf", plot = en2b, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_en2b.jpeg", plot = en2b, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+## nr2f2
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+DefaultAssay(HB13hpf_neural) <- "SCT"
+
+nr2f2 <- FeaturePlot(
+  HB13hpf_neural,
+  features = "nr2f2",
+  reduction = "wnn.umap",
+  cols = c("lightgrey", "blue", "red"),
+  pt.size = 0.5
+) +
+  ggtitle("nr2f2") +
+  theme_classic() + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+nr2f2
+
+ggsave("MarkersandPlots/13hpf_nr2f2.pdf", plot = nr2f2, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_nr2f2.jpeg", plot = nr2f2, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+## otx1
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+DefaultAssay(HB13hpf_neural) <- "SCT"
+
+otx1 <- FeaturePlot(
+  HB13hpf_neural,
+  features = "otx1",
+  reduction = "wnn.umap",
+  cols = c("lightgrey", "blue", "red"),
+  pt.size = 0.5
+) +
+  ggtitle("otx1") +
+  theme_classic() + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+otx1
+
+ggsave("MarkersandPlots/13hpf_otx1.pdf", plot = otx1, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_otx1.jpeg", plot = otx1, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+## pax2a
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+DefaultAssay(HB13hpf_neural) <- "SCT"
+
+pax2a <- FeaturePlot(
+  HB13hpf_neural,
+  features = "pax2a",
+  reduction = "wnn.umap",
+  cols = c("lightgrey", "blue", "red"),
+  pt.size = 0.5
+) +
+  ggtitle("pax2a") +
+  theme_classic() + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+pax2a
+
+ggsave("MarkersandPlots/13hpf_pax2a.pdf", plot = pax2a, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_pax2a.jpeg", plot = pax2a, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+## wnt1
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+DefaultAssay(HB13hpf_neural) <- "SCT"
+
+wnt1 <- FeaturePlot(
+  HB13hpf_neural,
+  features = "wnt1",
+  reduction = "wnn.umap",
+  cols = c("lightgrey", "blue", "red"),
+  pt.size = 0.5
+) +
+  ggtitle("wnt1") +
+  theme_classic() + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+wnt1
+
+ggsave("MarkersandPlots/13hpf_wnt1.pdf", plot = wnt1, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_wnt1.jpeg", plot = wnt1, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+## gbx2
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+DefaultAssay(HB13hpf_neural) <- "SCT"
+
+gbx2 <- FeaturePlot(
+  HB13hpf_neural,
+  features = "gbx2",
+  reduction = "wnn.umap",
+  cols = c("lightgrey", "blue", "red"),
+  pt.size = 0.5
+) +
+  ggtitle("gbx2") +
+  theme_classic() + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+gbx2
+
+ggsave("MarkersandPlots/13hpf_gbx2.pdf", plot = gbx2, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_gbx2.jpeg", plot = gbx2, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+## fgf8a
+```{r}
+Idents(HB13hpf_neural) <- "cluster"
+DefaultAssay(HB13hpf_neural) <- "SCT"
+
+fgf8a <- FeaturePlot(
+  HB13hpf_neural,
+  features = "fgf8a",
+  reduction = "wnn.umap",
+  cols = c("lightgrey", "blue", "red"),
+  pt.size = 0.5
+) +
+  ggtitle("fgf8a") +
+  theme_classic() + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+fgf8a
+
+ggsave("MarkersandPlots/13hpf_fgf8a.pdf", plot = fgf8a, width = 15, height = 10, units = "in", dpi = 300)
+ggsave("MarkersandPlots/13hpf_fgf8a.jpeg", plot = fgf8a, width = 15, height = 10, units = "in", dpi = 300)
+```
+
+## Wrap 13hpf Feature Plots
+```{r, fig.width=10, fig.height=15}
+Feature_Plots_13hpf <- wrap_plots(en2b, nr2f2, otx1, pax2a, wnt1, gbx2, fgf8a, ncol = 2) + plot_annotation(title = "13hpf Feature Plots")
+Feature_Plots_13hpf
+ggsave("MarkersandPlots/Feature_Plots_13hpf.pdf", plot = Feature_Plots_13hpf, width = 10, height = 15, units = "in", dpi = 300)
+ggsave("MarkersandPlots/Feature_Plots_13hpf.jpeg", plot = Feature_Plots_13hpf, width = 10, height = 15, units = "in", dpi = 300)
+```
+
+# 10. Volcano Plots
+
+## IsHB subset
+```{r}
+IsHB.subset <- subset(HB13hpf_neural, idents = "IsHB")
+DimPlot(IsHB.subset, reduction ="wnn.umap")
+```
+
+## Highlight fgf8a expressing cells in IsHB 
+```{r}
+fgf8a.cells <- WhichCells(IsHB.subset, expression = fgf8a > 0)
+DimPlot(IsHB.subset, reduction = "wnn.umap", cells.highlight = fgf8a.cells)
+```
+
+## Assign fgf8a expressing (Positive) cells vs. non-fgf8a expressing (Negative) cells in IsHB cluster
+```{r}
+IsHB.subset$fgf8a.expression <- ifelse(colnames(IsHB.subset) %in% fgf8a.cells, "Positive", "Negative")
+DimPlot(IsHB.subset, group.by = "fgf8a.expression", reduction = "wnn.umap") 
+```
+
+## Add metadata back to 13hpf neural UMAP
+```{r}
+fgf8a.column <- subset(IsHB.subset@meta.data, select = c("fgf8a.expression"))
+HB13hpf_neural <- AddMetaData(HB13hpf_neural, fgf8a.column)
+DimPlot(HB13hpf_neural, group.by = "fgf8a.expression", reduction ="wnn.umap")
+```
+
+## Find top markers in fgf8a Positive vs. fgf8a Negative cells in IsHB
+```{r}
+Idents(IsHB.subset) <- "fgf8a.expression"
+markers.IsHB_fgf8a_expression_Positive_vs_Negative <- FindMarkers(IsHB.subset, ident.1 = "Positive", ident.2 = "Negative", logfc.threshold = 0, min.pct = 0, verbose = F, recorrect_umi = F)
+markers.IsHB_fgf8a_expression_Positive_vs_Negative
+```
+
+## Write table
+```{r}
+write.table(markers.IsHB_fgf8a_expression_Positive_vs_Negative, file = "MarkersandPlots/markers.IsHB_fgf8a_expression_Positive_vs_Negative_13hpf.csv", sep = ",", quote = FALSE)
+```
+
+## Volcano Plot v1: p_val < 0.05
+```{r, fig.width=15, fig.height=20}
+keyvals <- ifelse(
+   markers.IsHB_fgf8a_expression_Positive_vs_Negative$avg_log2FC < -1 & markers.IsHB_fgf8a_expression_Positive_vs_Negative$p_val < 0.05, 'red',
+   ifelse(markers.IsHB_fgf8a_expression_Positive_vs_Negative$avg_log2FC > 1 & markers.IsHB_fgf8a_expression_Positive_vs_Negative$p_val < 0.05, 'blue',
+   'grey50'))
+keyvals[is.na(keyvals)]<-'grey50'
+names(keyvals)[keyvals == 'red'] <- 'Up-regulated in fgf8a- cells'
+names(keyvals)[keyvals == 'blue'] <- 'Up-regulated in fgf8a+ cells'
+names(keyvals)[keyvals == 'grey50'] <- 'Not significant'
+
+v1 <- EnhancedVolcano(markers.IsHB_fgf8a_expression_Positive_vs_Negative , 
+                rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative ),
+                x ="avg_log2FC", 
+                y ="p_val",
+                pCutoff = 0.05,
+                FCcutoff = 1,
+                title = "13hpf IsHB: fgf8a+ cells vs. fgf8a- cells Volcano Plot",
+                legendPosition = "right",
+                lab = rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative),
+                selectLab = rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative[markers.IsHB_fgf8a_expression_Positive_vs_Negative$p_val < 10,]),
+                subtitle = NULL,
+                gridlines.minor = TRUE, gridlines.major = TRUE,
+                colCustom = keyvals,
+                pointSize = 3,
+                #drawConnectors = F,
+                #endsConnectors = "last",
+                max.overlaps = Inf)
+v1 + ylim(0,17)
+
+ggsave(filename = "MarkersandPlots/markers.IsHB_fgf8a_expression_Positive_vs_Negative_13hpf_v1.pdf", plot = v1)
+ggsave(filename = "MarkersandPlots/markers.IsHB_fgf8a_expression_Positive_vs_Negative_13hpf_v1.png", plot = v1)
+```
+
+## Volcano Plot v2: p_val_adj < 0.1
+```{r, fig.width=15, fig.height=20}
+keyvals <- ifelse(
+   markers.IsHB_fgf8a_expression_Positive_vs_Negative$avg_log2FC < -1 & markers.IsHB_fgf8a_expression_Positive_vs_Negative$p_val_adj < 0.1, 'red',
+   ifelse(markers.IsHB_fgf8a_expression_Positive_vs_Negative$avg_log2FC > 1 & markers.IsHB_fgf8a_expression_Positive_vs_Negative$p_val_adj < 0.1, 'blue',
+   'grey50'))
+keyvals[is.na(keyvals)]<-'grey50'
+names(keyvals)[keyvals == 'red'] <- 'Up-regulated in fgf8a- cells'
+names(keyvals)[keyvals == 'blue'] <- 'Up-regulated in fgf8a+ cells'
+names(keyvals)[keyvals == 'grey50'] <- 'Not significant'
+
+v2 <- EnhancedVolcano(markers.IsHB_fgf8a_expression_Positive_vs_Negative , 
+                rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative ),
+                x ="avg_log2FC", 
+                y ="p_val",
+                pCutoff = 0.1,
+                FCcutoff = 1,
+                title = "13hpf IsHB: fgf8a+ cells vs. fgf8a- cells Volcano Plot",
+                legendPosition = "right",
+                lab = rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative),
+                selectLab = rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative[markers.IsHB_fgf8a_expression_Positive_vs_Negative$p_val < 10,]),
+                subtitle = NULL,
+                gridlines.minor = TRUE, gridlines.major = TRUE,
+                colCustom = keyvals,
+                pointSize = 3,
+                #drawConnectors = F,
+                #endsConnectors = "last",
+                max.overlaps = Inf)
+v2 + ylim(0,17)
+
+ggsave(filename = "MarkersandPlots/markers.IsHB_fgf8a_expression_Positive_vs_Negative_13hpf_v2.pdf", plot = v2)
+ggsave(filename = "MarkersandPlots/markers.IsHB_fgf8a_expression_Positive_vs_Negative_13hpf_v2.png", plot = v2)
+```
+
+## Volcano Plot v22
+```{r}
+v22 <- EnhancedVolcano(markers.IsHB_fgf8a_expression_Positive_vs_Negative , subtitle = "", 
+                         lab = rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative ),
+                         x = "avg_log2FC",
+                         y = "p_val",
+                       xlab = "log2FC",
+                       ylab = "log10 p_val",
+                         title = "13hpf IsHB: fgf8a+ cells vs. fgf8a- cells Volcano Plot", 
+)
+
+v22 <- v22 + theme_classic()
+v22
+ggsave(filename = "MarkersandPlots/Volcano_Plot_13hpf_v22.pdf", plot = v22)
+ggsave(filename = "MarkersandPlots/Volcano_Plot_13hpf_v22.png", plot = v22)
+```
+
+## Volcano Plot v3
+```{r}
+v3 <- EnhancedVolcano(markers.IsHB_fgf8a_expression_Positive_vs_Negative , subtitle = "", 
+                         lab = rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative ),
+selectLab = rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative[markers.IsHB_fgf8a_expression_Positive_vs_Negative$p_val_adj < 0.5,]),
+                         x = "avg_log2FC",
+                         y = "p_val_adj",
+                        pCutoff = 0.5,
+                       FCcutoff = 0.25,
+                       xlab = "log2FC",
+                       ylab = "log10 p_val_adj",
+                         title = "13hpf IsHB: fgf8a+ cells vs. fgf8a- cells Volcano Plot", 
+)
+
+v3 <- v3 + theme_classic()
+v3
+ggsave(filename = "MarkersandPlots/Volcano_Plot_13hpf_v3.pdf", plot = v3)
+ggsave(filename = "MarkersandPlots/Volcano_Plot_13hpf_v3.png", plot = v3)
+```
+
+## Volcano Plot v4
+```{r}
+IsHB_genes <- c("fgf8a", "pax2b", "spry4", "en1b", "pax5", "pax2a", "her11", "fgfrl1a", "frs2b", "fgf22", "rbpjb", "nkd2a", "sox2",
+                "robo3", "dcc", "marcksl1a", "nr2f1b", "nr2c1", "mn1a", "mn1b", "her4.2", "porcnl", "bambia", "cers1", "ptprea")
+
+IsHB_genes_present <- IsHB_genes[
+  IsHB_genes %in% rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative)
+]
+
+v4 <- EnhancedVolcano(markers.IsHB_fgf8a_expression_Positive_vs_Negative , subtitle = "", 
+                         lab = rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative ),
+                        selectLab = IsHB_genes_present,
+                         x = "avg_log2FC",
+                         y = "p_val",
+                        pCutoff = 0.05,
+                       FCcutoff = 0.25,
+                       xlab = "log2FC",
+                       ylab = "log10 p_val",
+                         title = "13hpf IsHB: fgf8a+ cells vs. fgf8a- cells Volcano Plot", 
+  boxedLabels = TRUE,
+  labSize = 2.7,  
+  drawConnectors = TRUE,
+  widthConnectors = 0.6,
+  maxoverlapsConnectors = Inf,
+  max.overlaps = Inf)
+
+v4 <- v4 + theme_classic()
+v4
+ggsave(filename = "MarkersandPlots/Volcano_Plot_13hpf_v4.pdf", plot = v4)
+ggsave(filename = "MarkersandPlots/Volcano_Plot_13hpf_v4.png", plot = v4)
+```
+
+## Volcano Plot v5
+```{r}
+IsHB_genes2 <- c("fgf8a")
+
+IsHB_genes_present2 <- IsHB_genes2[
+  IsHB_genes2 %in% rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative)
+]
+
+v5 <- EnhancedVolcano(markers.IsHB_fgf8a_expression_Positive_vs_Negative , subtitle = "", 
+                         lab = rownames(markers.IsHB_fgf8a_expression_Positive_vs_Negative ),
+                        selectLab = IsHB_genes_present2,
+                         x = "avg_log2FC",
+                         y = "p_val",
+                        pCutoff = 0.05,
+                       FCcutoff = 0.25,
+                       xlab = "log2FC",
+                       ylab = "log10 p_val",
+                         title = "13hpf IsHB: fgf8a+ cells vs. fgf8a- cells Volcano Plot", 
+  boxedLabels = TRUE,
+  labSize = 2.7,  
+  drawConnectors = TRUE,
+  widthConnectors = 0.6,
+  maxoverlapsConnectors = Inf,
+  max.overlaps = Inf)
+
+v5 <- v5 + theme_classic()
+v5
+ggsave(filename = "MarkersandPlots/Volcano_Plot_13hpf_v5.pdf", plot = v5)
+ggsave(filename = "MarkersandPlots/Volcano_Plot_13hpf_v5.png", plot = v5)
+```
+
+## Gene list 1 for fgf8a positive cells, p_val <0.05
+```{r}
+fgf8a.positive1 <- markers.IsHB_fgf8a_expression_Positive_vs_Negative[markers.IsHB_fgf8a_expression_Positive_vs_Negative$avg_log2FC > 1 & markers.IsHB_fgf8a_expression_Positive_vs_Negative$p_val < 0.05,]
+fgf8a.positive1
+```
+
+## Gene list 1 for fgf8a negative cells, p_val <0.05
+```{r}
+fgf8a.negative1 <- markers.IsHB_fgf8a_expression_Positive_vs_Negative[markers.IsHB_fgf8a_expression_Positive_vs_Negative$avg_log2FC < -1 & markers.IsHB_fgf8a_expression_Positive_vs_Negative$p_val < 0.05,]
+fgf8a.negative1
+```
+
+
+## Gene list 2 for fgf8a positive cells, p_val_adj <0.1
+```{r}
+fgf8a.positive2 <- markers.IsHB_fgf8a_expression_Positive_vs_Negative[markers.IsHB_fgf8a_expression_Positive_vs_Negative$avg_log2FC > 1 & markers.IsHB_fgf8a_expression_Positive_vs_Negative$p_val_adj < 0.1,]
+fgf8a.positive2
+```
+
+## Gene list 2 for fgf8a negative cells, p_val_adj <0.1
+```{r}
+fgf8a.negative2 <- markers.IsHB_fgf8a_expression_Positive_vs_Negative[markers.IsHB_fgf8a_expression_Positive_vs_Negative$avg_log2FC < -1 & markers.IsHB_fgf8a_expression_Positive_vs_Negative$p_val_adj < 0.1,]
+fgf8a.negative2
+```
+
+
+## Write tables for p_val <0.05
+```{r}
+write.table(fgf8a.positive1, file = "MarkersandPlots/1_13hpf_fgf8a_positive_genes_p_val_0.05.csv", sep = ",", quote = FALSE)
+```
+
+```{r}
+write.table(fgf8a.negative1, file = "MarkersandPlots/1_13hpf_fgf8a_negative_genes_p_val_0.05.csv", sep = ",", quote = FALSE)
+```
+
+
+## Write tables for p_val_adj <0.1
+```{r}
+write.table(fgf8a.positive2, file = "MarkersandPlots/2_13hpf_fgf8a_positive_genes_p_val_adj_0.1.csv", sep = ",", quote = FALSE)
+```
+
+```{r}
+write.table(fgf8a.negative2, file = "MarkersandPlots/2_13hpf_fgf8a_negative_genes_p_val_adj_0.1.csv", sep = ",", quote = FALSE)
+```
+
+## Save RDS file
+```{r}
+HB13hpf_neural <- UpdateSeuratObject(HB13hpf_neural)
+saveRDS(HB13hpf_neural, file = "RDSfiles/HB13hpf_neural_June_2026.RDS")
+```
+
+
+```{r}
+sessionInfo()
+```
+
